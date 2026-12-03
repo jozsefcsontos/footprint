@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Reads the C# sources named in a config file (syntax only, no build), and writes a snapshot folder
-    (by default out/<name>/<date>-<commit> next to the config file):
+    (by default <date>-<commit> next to the config file, with a copy of the config as config.json):
       graph.json  - classes, dependencies, module matrix, entry points with their call trees, git co-change
       report.md   - the baseline numbers and the module mapping for review
       index.html  - a local viewer (open it from disk; no server, nothing leaves the machine)
@@ -21,8 +21,8 @@
     entry points and the git merge convention detected. Review the module rules before trusting the numbers.
 
 .EXAMPLE
-    pwsh ./footprint.ps1 -Init C:/repos/my-app -Config ./my-app.json
-    pwsh ./footprint.ps1 -Config ./my-app.json
+    pwsh ./footprint.ps1 -Init C:/repos/my-app -Config ./out/my-app/my-app.json
+    pwsh ./footprint.ps1 -Config ./out/my-app/my-app.json
 #>
 param(
     [Parameter(Mandatory)][string]$Config,
@@ -152,6 +152,7 @@ function New-StarterConfig([string]$RepoRoot, [string]$ConfigName, [string]$Path
 if ($Init) {
     $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Config)
     if ((Test-Path $target) -and -not $Force) { throw "$target exists; pass -Force to overwrite it." }
+    New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
     New-StarterConfig $Init $Name $target
     return
 }
@@ -257,9 +258,11 @@ if ($changes.Count -gt 0) {
 # --- output folder: one snapshot per run ---
 if (-not $OutDir) {
     $stamp = (Get-Date -Format 'yyyy-MM-dd') + "-$commit"
-    $OutDir = Join-Path (Split-Path $configPath) "out/$($cfg.name)/$stamp"
+    $OutDir = Join-Path (Split-Path $configPath) $stamp
 }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+# the config as it was for this run: the rules behind the numbers, for comparing snapshots later
+Copy-Item $configPath (Join-Path $OutDir 'config.json') -Force
 
 $meta = [ordered]@{
     name        = $cfg.name

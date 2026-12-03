@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - `tests/run.ps1`: checks the results on a sample codebase (`tests/shop`) against values worked out by hand, including co-change over a generated git history.
 
+### Changed
+
+- Snapshots are written next to the config file (`<date>-<commit>/`), no longer under `out/<name>/` beside it, so a config and its snapshots share one folder. `-Init` creates the config's folder.
+- Each snapshot includes `config.json`, a copy of the config the run used.
+
 ### Fixed
 
 - Co-change counted the top-level folder of each changed file as its project, so in a `src/` and `tests/` layout every change touched one or two "projects". A file now counts toward the project of the nearest `.csproj` above it.

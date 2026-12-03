@@ -15,24 +15,36 @@ Use it to take a baseline before a refactoring (to a modular monolith, vertical 
 
 ```powershell
 # 1. Write a starter config for a repository
-pwsh ./footprint.ps1 -Init C:/repos/my-app -Config ./my-app.json
+pwsh ./footprint.ps1 -Init C:/repos/my-app -Config ./out/my-app/my-app.json
 
 # 2. Review the module rules in my-app.json (see "Modules" below), then run it
-pwsh ./footprint.ps1 -Config ./my-app.json
+pwsh ./footprint.ps1 -Config ./out/my-app/my-app.json
 
 # 3. Open the viewer
 Invoke-Item ./out/my-app/2026-12-03-1a2b3c4/index.html
 ```
 
-Each run writes a snapshot folder named after the date and the commit, next to the config file:
+Each run writes a snapshot folder named after the date and the commit, next to the config file, so a codebase's config and all its snapshots share one folder:
+
+```
+out/my-app/
+  my-app.json                 the config you edit
+  2026-12-03-1a2b3c4/         one snapshot per run
+  2027-01-15-5d6e7f8/
+```
+
+A snapshot folder holds:
 
 | File | What it is |
 |---|---|
 | `index.html` | The viewer, with the data embedded. Open it from disk. |
 | `report.md` | The same numbers as Markdown, for a pull request, a wiki page or a diff between snapshots. |
 | `graph.json` | The raw data: classes, dependencies, entry points with call trees, the module matrix and co-change. |
+| `config.json` | A copy of the config the run used, so you can tell which rules each snapshot was made with. |
 
-Commit the config with your project if you want repeatable baselines. Be careful about committing `out/` for private code: it lists your class names, method names and commit subjects. This repository ignores `out/` and `*.local.json`, so you can keep configs for private codebases next to the script.
+Pass `-OutDir` to write a snapshot somewhere else.
+
+Be careful about committing snapshots or configs for private code: they list your class names, method names, commit subjects and paths. This repository ignores `out/` and `*.local.json`, so you can keep private codebases under `out/` next to the script.
 
 ## What it measures
 

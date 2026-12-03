@@ -79,7 +79,8 @@ try {
     $data = Get-Content (Join-Path $out 'graph.json') -Raw | ConvertFrom-Json -Depth 64
     $g = $data.graph
     $meta = $data.meta
-    foreach ($f in 'index.html', 'report.md') { Check "$f written" (Test-Path (Join-Path $out $f)) $true }
+    foreach ($f in 'index.html', 'report.md', 'config.json') { Check "$f written" (Test-Path (Join-Path $out $f)) $true }
+    Check 'config.json is the config used' (Get-Content (Join-Path $out 'config.json') -Raw) (Get-Content (Join-Path $work 'shop.json') -Raw)
 
     # --- totals ---
     $t = $g.totals
