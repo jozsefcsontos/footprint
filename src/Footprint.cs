@@ -551,8 +551,6 @@ namespace Footprint
 
         class Walk
         {
-            public Dictionary<string, int> Depth = new Dictionary<string, int>();
-            public HashSet<string> OnStack = new HashSet<string>();
             public HashSet<string> Groups = new HashSet<string>();
             public List<string[]> Calls = new List<string[]>();
             public HashSet<TypeEntry> Owners = new HashSet<TypeEntry>();
@@ -698,13 +696,15 @@ namespace Footprint
                 foreach (var rt in recvTypes)
                 {
                     if (rt.IsDbContext) { w.Db.Add(rt); found = true; continue; }
+                    // per receiver type: an ambiguous receiver may resolve to a method on one type and an extension on another
+                    bool foundHere = false;
                     var targets = rt.Kind == "interface" ? Implementations(rt) : new List<TypeEntry> { rt };
                     foreach (var t in targets)
                     {
                         var o = FindOwner(t, name, new HashSet<TypeEntry>());
-                        if (o != null) { result.Add(Tuple.Create(o, name, rt.Kind == "interface" ? rt : null)); found = true; }
+                        if (o != null) { result.Add(Tuple.Create(o, name, rt.Kind == "interface" ? rt : null)); foundHere = true; }
                     }
-                    if (!found)
+                    if (!foundHere)
                     {
                         // extension method on a codebase type
                         List<MethodRef> ext;
@@ -718,11 +718,12 @@ namespace Footprint
                                 if (Resolve(first, x.Ctx, x.Owner, false).Any(family.Contains))
                                 {
                                     result.Add(Tuple.Create(x.Owner, name, (TypeEntry)null));
-                                    found = true;
+                                    foundHere = true;
                                 }
                             }
                         }
                     }
+                    found |= foundHere;
                 }
 
             if (!found && !bare)
@@ -738,16 +739,13 @@ namespace Footprint
             return result;
         }
 
-        int Visit(TypeEntry owner, string name, Walk w)
+        // collects the method groups reached from owner.name and the calls between them
+        void Visit(TypeEntry owner, string name, Walk w)
         {
             var key = GroupKey(owner, name);
-            int d;
-            if (w.Depth.TryGetValue(key, out d)) return d;
-            if (!w.OnStack.Add(key)) return 0;
-            w.Groups.Add(key);
+            if (!w.Groups.Add(key)) return;
             w.Owners.Add(owner);
 
-            int max = 0;
             List<MethodRef> overloads;
             if (owner.Methods.TryGetValue(name, out overloads))
             {
@@ -782,13 +780,69 @@ namespace Footprint
                             var childKey = GroupKey(t.Item1, t.Item2);
                             if (childKey == key) continue;
                             w.Calls.Add(new[] { key, childKey });
-                            max = Math.Max(max, Visit(t.Item1, t.Item2, w));
+                            Visit(t.Item1, t.Item2, w);
                         }
                 }
             }
-            w.OnStack.Remove(key);
-            w.Depth[key] = max + 1;
-            return max + 1;
+        }
+
+        // the longest chain of calls from the roots, counting each method group once. Groups that call each other
+        // in a cycle (a strongly connected component) count once each, so the depth does not depend on the order
+        // in which the calls were visited.
+        static int CallDepth(Walk w, IEnumerable<string> roots)
+        {
+            var next = w.Groups.ToDictionary(k => k, k => new HashSet<string>());
+            foreach (var c in w.Calls) next[c[0]].Add(c[1]);
+
+            // Tarjan's algorithm
+            var index = new Dictionary<string, int>();
+            var low = new Dictionary<string, int>();
+            var stack = new Stack<string>();
+            var onStack = new HashSet<string>();
+            var comp = new Dictionary<string, int>();
+            var compSize = new List<int>();
+            Action<string> strong = null;
+            strong = v =>
+            {
+                index[v] = low[v] = index.Count;
+                stack.Push(v);
+                onStack.Add(v);
+                foreach (var u in next[v])
+                {
+                    if (!index.ContainsKey(u)) { strong(u); low[v] = Math.Min(low[v], low[u]); }
+                    else if (onStack.Contains(u)) low[v] = Math.Min(low[v], index[u]);
+                }
+                if (low[v] != index[v]) return;
+                int id = compSize.Count, size = 0;
+                string x;
+                do { x = stack.Pop(); onStack.Remove(x); comp[x] = id; size++; } while (x != v);
+                compSize.Add(size);
+            };
+            foreach (var k in next.Keys) if (!index.ContainsKey(k)) strong(k);
+
+            var compNext = new Dictionary<int, HashSet<int>>();
+            foreach (var kv in next)
+                foreach (var u in kv.Value)
+                {
+                    int a = comp[kv.Key], b = comp[u];
+                    if (a == b) continue;
+                    HashSet<int> s;
+                    if (!compNext.TryGetValue(a, out s)) compNext[a] = s = new HashSet<int>();
+                    s.Add(b);
+                }
+            var longest = new Dictionary<int, int>();
+            Func<int, int> chain = null;
+            chain = c =>
+            {
+                int r;
+                if (longest.TryGetValue(c, out r)) return r;
+                r = 0;
+                HashSet<int> s;
+                if (compNext.TryGetValue(c, out s)) foreach (var b in s) r = Math.Max(r, chain(b));
+                longest[c] = r += compSize[c];
+                return r;
+            };
+            return roots.Where(next.ContainsKey).Select(k => chain(comp[k])).DefaultIfEmpty(0).Max();
         }
 
         // types a method needs to be understood: DTOs, entities, enums (not services, which are reached by calls)
@@ -845,8 +899,8 @@ namespace Footprint
         object EntryResult(string id, string kind, TypeEntry type, string method, List<string> methods)
         {
             var w = new Walk();
-            int depth = 0;
-            foreach (var m in methods) depth = Math.Max(depth, Visit(type, m, w));
+            foreach (var m in methods) Visit(type, m, w);
+            int depth = CallDepth(w, methods.Select(m => GroupKey(type, m)));
 
             var refChars = w.Refs.Sum(r => r.Chars);
             var refLines = w.Refs.Sum(r => r.Lines);
@@ -888,9 +942,10 @@ namespace Footprint
                     && (r.BaseList == null || t.Decls.Any(d => d.BaseList != null && Regex.IsMatch(d.BaseList.ToString(), r.BaseList)))
                     && (r.Contains == null || t.Decls.Any(d => Regex.IsMatch(d.ToString(), r.Contains))));
                 if (rule == null) continue;
+                // static methods count only in a static class (such as a Minimal API endpoint class), not as helpers next to instance methods
                 var methods = t.Methods
                     .Where(kv => Regex.IsMatch(kv.Key, rule.Methods))
-                    .Where(kv => kv.Value.Any(m => !m.Decl.Modifiers.Any(x => x.IsKind(SyntaxKind.StaticKeyword))
+                    .Where(kv => kv.Value.Any(m => (t.IsStatic || !m.Decl.Modifiers.Any(x => x.IsKind(SyntaxKind.StaticKeyword)))
                         && (rule.NonPublic || m.Decl.Modifiers.Any(x => x.IsKind(SyntaxKind.PublicKeyword)))))
                     .Select(kv => kv.Key).OrderBy(x => x).ToList();
                 if (methods.Count == 0) continue;

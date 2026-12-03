@@ -1,0 +1,41 @@
+// The config for the sample codebase in tests/shop. tests/run.ps1 copies both into a temporary folder,
+// makes the copy of shop a git repository with a few merged changes, and runs footprint.ps1 on it.
+{
+  "name": "shop",
+  "root": "shop",
+  "include": ["^src/"],
+  "exclude": ["/Migrations/"],
+  "unwrapGenerics": ["Lazy", "IEnumerable"],
+  "lambdaDepsInvocation": "^Map(Get|Post|Put|Patch|Delete|Methods)?$",
+  "modules": [
+    { "id": "api", "name": "API" },
+    { "id": "catalog", "name": "Catalog" },
+    { "id": "ordering", "name": "Ordering" },
+    { "id": "data", "name": "Data" },
+    { "id": "shared", "name": "Shared" }
+  ],
+  "moduleRules": [
+    { "module": "data", "name": "^ShopDbContext$" },
+    { "module": "catalog", "project": "^Shop\\.Catalog$" },
+    { "module": "ordering", "project": "^Shop\\.Ordering$" },
+    { "module": "api", "project": "^Shop\\.Api$" },
+    { "module": "shared", "project": "^Shop\\.Shared$" }
+  ],
+  "entryPoints": [
+    { "kind": "controller", "name": "Controller$", "methods": ".*" },
+    { "kind": "endpoint", "contains": "\\.Map(Get|Post|Put|Patch|Delete|Methods)\\s*\\(", "methods": ".*", "nonPublic": true, "granularity": "class" },
+    { "kind": "job", "name": "Job$", "methods": ".*", "nonPublic": true, "granularity": "class" }
+  ],
+  "counters": [
+    { "label": "Repositories", "typeName": "Repository$" },
+    { "label": "Repositories that call SaveChanges", "typeName": "Repository$", "textMatches": "SaveChanges" },
+    { "label": "Classes that depend on ILogSink", "dependsOn": "^ILogSink$" },
+    { "label": "Service interfaces", "typeName": "^I\\w+Service$", "includeInterfaces": true }
+  ],
+  "git": {
+    "since": "2000-01-01",
+    "messagePattern": "^Merge pull request #",
+    "testPathPattern": "^tests/",
+    "productionPathPattern": "^src/"
+  }
+}

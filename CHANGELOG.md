@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `tests/run.ps1`: checks the results on a sample codebase (`tests/shop`) against values worked out by hand, including co-change over a generated git history.
+
+### Fixed
+
+- Co-change counted the top-level folder of each changed file as its project, so in a `src/` and `tests/` layout every change touched one or two "projects". A file now counts toward the project of the nearest `.csproj` above it.
+- Static methods were never entry points, so Minimal API endpoint classes in the usual style (a static class with a static `MapX` method) gave no entry points. Static methods now count in a static class.
+- Call depth depended on the order in which calls were visited when methods called each other in a cycle. It is now the longest chain of calls, with each method in a cycle counted once.
+- A call on a receiver whose type name was ambiguous skipped the extension-method lookup for the other candidates once one candidate matched.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added

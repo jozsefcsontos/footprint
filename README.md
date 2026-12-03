@@ -47,7 +47,7 @@ For each entry point, Footprint walks the calls it makes, through interfaces to 
 | **C** | closure | Whole files of everything reachable through constructor dependencies | What a reader, or an agent, pulls in by following every injected dependency |
 
 It also reports, per entry point:
-- the **call depth**
+- the **call depth**: the longest chain of calls, counting each method once. Methods that call each other in a cycle all count, once each.
 - the **modules** on the path
 - the **DbContexts** reached
 - the full **call tree**, which you can drill into in the viewer
@@ -62,7 +62,7 @@ A large gap between A and C usually means wide classes: managers or services wit
 
 ### Co-change, from git
 
-For every merged change since a date, Footprint counts the files, top-level folders (usually projects) and lines touched, with and without tests, and reports the median, p90 and max. That tells you whether a "small" change in the codebase really stays small.
+For every merged change since a date, Footprint counts the files, projects and lines touched, with and without tests, and reports the median, p90 and max. That tells you whether a "small" change in the codebase really stays small.
 
 ## The viewer
 
@@ -143,6 +143,8 @@ Each rule in `entryPoints` picks classes, and the methods that count as entry po
 | `contains` | A pattern the class source must contain, such as `\\.MapGet\\(`. |
 | `methods` | A pattern for method names. The default is `.*`. |
 | `nonPublic` | Also count non-public methods. Use it for jobs and hosted services. |
+
+Static methods count only in a static class, such as a Minimal API endpoint class with a `MapX(this IEndpointRouteBuilder app)` method. In other classes they are taken as helpers.
 | `granularity` | `method` (the default) gives one entry per method. `class` gives one entry per class, with all its matching methods together. |
 
 ### Counters
@@ -161,6 +163,8 @@ Each counter counts classes that match all of its fields:
 | `messagePattern` | Which first-parent commits count as changes, such as `^Merged PR \d+` (Azure DevOps) or `^Merge pull request #` (GitHub). Without it, every first-parent commit counts. |
 | `testPathPattern` | Paths that are tests. The "production" numbers leave them out. |
 | `productionPathPattern` | Optional: count only these paths as production code. |
+
+A changed file counts toward the project of the nearest `.csproj` above it. A file outside every project counts toward its top-level folder (`docs/`), or `(root)`. The patterns match paths relative to the top of the git repository, which is not always `root`.
 
 Leave out `git` to skip co-change.
 
@@ -200,6 +204,14 @@ The numbers are for comparing snapshots of the same codebase, and codebases with
 - `git` on the `PATH`, for the commit stamp and co-change. Both are optional.
 
 The first run in a session compiles `src/Footprint.cs` with `Add-Type`, which takes a few seconds. A codebase of about 900 files takes about 15 seconds to analyse.
+
+## Tests
+
+```powershell
+pwsh ./tests/run.ps1
+```
+
+It runs Footprint on a small sample codebase in [`tests/shop`](tests/shop), with the config in [`tests/shop.json`](tests/shop.json), and checks the results against values worked out by hand. These include the dependencies, the module matrix, the counters, each entry point's call tree and its A, B and C sizes, and co-change over a git history that the script builds in a temporary folder. Pass `-Keep` to keep that folder and look at the snapshot. The sample also works as a small example to try the viewer on.
 
 ## License
 

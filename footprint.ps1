@@ -185,6 +185,25 @@ if ($isGit -and $cfg.git) {
     $msg = if ($cfg.git.messagePattern) { $cfg.git.messagePattern } else { '.' }
     $testPattern = $cfg.git.testPathPattern
     $prodPattern = $cfg.git.productionPathPattern
+    # a changed file belongs to the project of the nearest .csproj above it (paths are relative to the
+    # repository top, like git's); projects deleted since are known only if their .csproj changed in a counted change
+    $projectDirs = @{}
+    function Add-ProjectPath([string]$p) {
+        if ($p -notmatch '\.csproj$') { return }
+        $dir = if ($p.Contains('/')) { $p.Substring(0, $p.LastIndexOf('/')) } else { '' }
+        if (-not $projectDirs.ContainsKey($dir)) { $projectDirs[$dir] = [IO.Path]::GetFileNameWithoutExtension($p) }
+    }
+    function Get-ProjectOf([string]$path) {
+        $dir = $path
+        while ($dir.Contains('/')) {
+            $dir = $dir.Substring(0, $dir.LastIndexOf('/'))
+            if ($projectDirs.ContainsKey($dir)) { return $projectDirs[$dir] }
+        }
+        if ($projectDirs.ContainsKey('')) { return $projectDirs[''] }
+        if ($path.Contains('/')) { ($path -split '/')[0] + '/' } else { '(root)' }
+    }
+    git -C $root ls-tree -r --full-tree --name-only HEAD | ForEach-Object { Add-ProjectPath $_ }
+
     $current = $null
     $lines = git -C $root log --first-parent -m --since=$since --numstat --format='@@@%h|%ad|%s' --date=short HEAD
     foreach ($line in $lines) {
@@ -200,16 +219,17 @@ if ($isGit -and $cfg.git) {
         $path = $parts[2]
         if ($path -match '=>') { $path = ($path -replace '\{[^}]*=> ([^}]*)\}', '$1') -replace '^.* => ', '' }
         $current.files.Add($path)
+        Add-ProjectPath $path
         if ($parts[0] -match '^\d+$') { $current.lines += [int]$parts[0] + [int]$parts[1] }
     }
     foreach ($c in $changes) {
         $all = $c.files
         $prod = @($all | Where-Object { (-not $testPattern -or $_ -notmatch $testPattern) -and (-not $prodPattern -or $_ -match $prodPattern) })
         $c.fileCount = $all.Count
-        $c.projects = @($all | ForEach-Object { ($_ -split '/')[0] } | Sort-Object -Unique)
+        $c.projects = @($all | ForEach-Object { Get-ProjectOf $_ } | Sort-Object -Unique)
         $c.projectCount = $c.projects.Count
         $c.prodFileCount = $prod.Count
-        $c.prodProjectCount = @($prod | ForEach-Object { ($_ -split '/')[0] } | Sort-Object -Unique).Count
+        $c.prodProjectCount = @($prod | ForEach-Object { Get-ProjectOf $_ } | Sort-Object -Unique).Count
         $c.Remove('files')
     }
 }
