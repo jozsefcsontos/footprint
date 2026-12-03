@@ -1,0 +1,9 @@
+# Snapshots: they list class names, method names and commit subjects of the analysed code
+out/
+
+# Local configs for private codebases
+*.local.json
+
+.vs/
+.vscode/
+.idea/

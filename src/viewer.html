@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Footprint</title>
+<style>
+  :root {
+    --bg: #fbfbfa; --fg: #1d1d1b; --muted: #6b6b66; --line: #e3e2de; --panel: #ffffff; --accent: #2f5d8a;
+    --heat: 47, 93, 138; --chip: #efeee9; --warn: #a2441f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --fg: #e8e7e2; --muted: #9a9993; --line: #2e2e2b; --panel: #1e1e1c; --accent: #8ab4e0; --heat: 138, 180, 224; --chip: #2a2a27; --warn: #e08a62; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 20px 28px 8px; }
+  h1 { font-size: 20px; margin: 0 0 4px; font-weight: 600; }
+  h2 { font-size: 15px; margin: 28px 0 10px; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 13px; }
+  nav { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); padding: 0 28px; display: flex; gap: 4px; }
+  nav button { border: 0; background: none; color: var(--muted); padding: 10px 12px; font: inherit; cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button.on { color: var(--fg); border-bottom-color: var(--accent); }
+  main { padding: 8px 28px 60px; }
+  section { display: none; } section.on { display: block; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .card .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .card .l { color: var(--muted); font-size: 12px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; cursor: pointer; user-select: none; white-space: nowrap; }
+  td.n, th.n { text-align: right; }
+  tr.row:hover { background: var(--chip); cursor: pointer; }
+  tr.sel { background: var(--chip); }
+  .wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
+  .tools { display: flex; gap: 8px; margin: 0 0 10px; flex-wrap: wrap; align-items: center; }
+  input, select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); }
+  .chip { display: inline-block; padding: 0 7px; border-radius: 10px; background: var(--chip); font-size: 12px; white-space: nowrap; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+  .matrix td { text-align: center; min-width: 54px; }
+  .matrix thead .chip { white-space: normal; text-align: left; }
+  .matrix th.rowh { text-align: right; cursor: default; }
+  .matrix th { cursor: default; white-space: normal; vertical-align: bottom; }
+  .split { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 1100px) { .split { grid-template-columns: 1fr; } }
+  .detail { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; position: sticky; top: 52px; max-height: calc(100vh - 70px); overflow: auto; }
+  .tree { font: 12.5px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace; }
+  .tree ul { list-style: none; margin: 0; padding-left: 16px; border-left: 1px solid var(--line); }
+  .tree > ul { padding-left: 0; border: 0; }
+  .tree .m { color: var(--muted); }
+  .tree .again { color: var(--muted); font-style: italic; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0 10px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  .bar { height: 6px; background: rgba(var(--heat), .85); border-radius: 3px; }
+  details summary { cursor: pointer; color: var(--muted); margin: 8px 0 4px; }
+  .mono { font: 12px ui-monospace, Consolas, monospace; }
+  .warn { color: var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <div class="sub" id="subtitle"></div>
+</header>
+<nav id="nav"></nav>
+<main>
+  <section id="s-overview"></section>
+  <section id="s-entries"></section>
+  <section id="s-classes"></section>
+  <section id="s-matrix"></section>
+  <section id="s-mapping"></section>
+  <section id="s-git"></section>
+</main>
+<script>const DATA = /*__DATA__*/null;</script>
+<script>
+(function () {
+  const G = DATA.graph, M = DATA.meta;
+  const $ = (s, el = document) => el.querySelector(s);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fmt = n => n == null ? '' : Number(n).toLocaleString('en-US');
+  const short = id => id.split('.').pop().replace(/`\d+$/, '');
+
+  const palette = ['#3b82c4', '#e0702b', '#2e9e5b', '#9b5de5', '#d4a017', '#17a2b8', '#e05297', '#7a8b2c', '#8d6e63', '#5c6bc0'];
+  const modules = [...G.modules, { id: 'unassigned', name: 'Unassigned' }];
+  const modName = {}, modColor = {};
+  modules.forEach((m, i) => { modName[m.id] = m.name; modColor[m.id] = m.id === 'unassigned' ? '#999' : palette[i % palette.length]; });
+  const badge = id => `<span class="chip"><span class="dot" style="background:${modColor[id] || '#999'}"></span>${esc(modName[id] || id)}</span>`;
+
+  $('#title').textContent = `Footprint: ${M.name}`;
+  $('#subtitle').innerHTML = `Commit <span class="mono">${esc(M.commit)}</span> (${esc(M.commitDate || '')}) · generated ${esc(M.generatedAt)} · ${esc(M.root)}`;
+
+  const tabs = [['overview', 'Overview'], ['entries', 'Entry points'], ['classes', 'Classes'], ['matrix', 'Module matrix'], ['mapping', 'Module mapping']];
+  if (M.git) tabs.push(['git', 'Co-change']);
+  $('#nav').innerHTML = tabs.map(([id, l]) => `<button data-t="${id}">${l}</button>`).join('');
+  function show(id) {
+    document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === id));
+    document.querySelectorAll('main section').forEach(s => s.classList.toggle('on', s.id === 's-' + id));
+    history.replaceState(null, '', '#' + id);
+  }
+  $('#nav').addEventListener('click', e => { if (e.target.dataset.t) show(e.target.dataset.t); });
+
+  // sortable table helper
+  function table(el, cols, rows, opts = {}) {
+    let key = opts.sort || cols[0].k, dir = opts.dir || -1;
+    function render() {
+      const sorted = [...rows].sort((a, b) => {
+        const x = cols.find(c => c.k === key).v(a), y = cols.find(c => c.k === key).v(b);
+        return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * dir;
+      });
+      el.innerHTML = `<table><thead><tr>${cols.map(c => `<th class="${c.n ? 'n' : ''}" data-k="${c.k}">${c.h}${c.k === key ? (dir > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead>
+        <tbody>${sorted.map((r, i) => `<tr class="row" data-i="${rows.indexOf(r)}">${cols.map(c => `<td class="${c.n ? 'n' : ''}">${c.f ? c.f(r) : esc(c.v(r))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+      el.querySelectorAll('th').forEach(th => th.onclick = () => { if (key === th.dataset.k) dir = -dir; else { key = th.dataset.k; dir = -1; } render(); });
+      if (opts.onRow) el.querySelectorAll('tr.row').forEach(tr => tr.onclick = () => { el.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); opts.onRow(rows[+tr.dataset.i]); });
+    }
+    render();
+  }
+
+  function stats(vals) {
+    const s = [...vals].sort((a, b) => a - b);
+    if (!s.length) return {};
+    const q = p => s[Math.min(s.length - 1, Math.round(p * (s.length - 1)))];
+    return { median: q(.5), p90: q(.9), max: s[s.length - 1] };
+  }
+
+  // ---------- overview ----------
+  (function () {
+    const t = G.totals, E = G.entries;
+    const card = (v, l) => `<div class="card"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+    const a = stats(E.map(e => e.a.tokens)), b = stats(E.map(e => e.b.tokens)), c = stats(E.map(e => e.c.tokens)), d = stats(E.map(e => e.depth));
+    let h = `<h2>Codebase</h2><div class="cards">
+      ${card(fmt(t.files), 'C# files')}${card(fmt(t.lines), 'lines')}
+      ${card(`${fmt(t.publicTypes)} / ${fmt(t.types)}`, 'public / all top-level types')}
+      ${card(fmt(t.nodes), 'classes in the dependency graph')}
+      ${card(fmt(t.edges), 'dependencies')}
+      ${card(`${fmt(t.crossModuleEdges)} <span class="sub">(${t.edges ? Math.round(100 * t.crossModuleEdges / t.edges) : 0}%)</span>`, 'dependencies crossing modules')}
+      ${card(fmt(t.entryPoints), 'entry points')}
+      ${G.counters.map(c => card(fmt(c.count), esc(c.label))).join('')}
+    </div>
+    <h2>Context cost per entry point <span class="sub">(tokens ≈ characters / 4)</span></h2>
+    <div class="wrap"><table>
+      <thead><tr><th>Measure</th><th>What it counts</th><th class="n">Median</th><th class="n">p90</th><th class="n">Max</th></tr></thead><tbody>
+      <tr><td>A · needed</td><td class="sub">methods reached by following calls, plus the DTO, entity and enum types they use</td><td class="n">${fmt(a.median)}</td><td class="n">${fmt(a.p90)}</td><td class="n">${fmt(a.max)}</td></tr>
+      <tr><td>B · on path</td><td class="sub">whole files of every class on the call path, the interfaces crossed and the types used: roughly what an agent reads</td><td class="n">${fmt(b.median)}</td><td class="n">${fmt(b.p90)}</td><td class="n">${fmt(b.max)}</td></tr>
+      <tr><td>C · closure</td><td class="sub">whole files reachable through constructor dependencies: the coupling around the entry point</td><td class="n">${fmt(c.median)}</td><td class="n">${fmt(c.p90)}</td><td class="n">${fmt(c.max)}</td></tr>
+      <tr><td>Call depth</td><td class="sub">longest chain of method calls from the entry point</td><td class="n">${d.median}</td><td class="n">${d.p90}</td><td class="n">${d.max}</td></tr>
+    </tbody></table></div>
+    <p class="sub">B − A is the cost of reading whole classes to change one use case: what vertical slices should shrink. Syntax-only analysis: calls through events, reflection, chained members and framework code are not followed.</p>`;
+    if (G.ambiguities.length) h += `<p class="sub warn">${G.ambiguities.length} name(s) resolved to more than one type; see the report.</p>`;
+    $('#s-overview').innerHTML = h;
+  })();
+
+  // ---------- entry points ----------
+  (function () {
+    const el = $('#s-entries');
+    const kinds = [...new Set(G.entries.map(e => e.kind))];
+    el.innerHTML = `<div class="tools"><input id="ef" placeholder="Filter entry points" size="30">
+      <select id="ek"><option value="">All kinds</option>${kinds.map(k => `<option>${esc(k)}</option>`).join('')}</select>
+      <select id="em"><option value="">All modules</option>${modules.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
+      <span class="sub" id="ec"></span></div>
+      <div class="split"><div class="wrap" id="et"></div><div class="detail" id="ed"><span class="sub">Select an entry point to see its call tree.</span></div></div>`;
+    const maxB = Math.max(...G.entries.map(e => e.b.tokens), 1);
+    const cols = [
+      { k: 'id', h: 'Entry point', v: e => e.id, f: e => `${esc(e.id)}<div class="sub">${esc(e.kind)}</div>` },
+      { k: 'module', h: 'Module', v: e => modName[e.module] || e.module, f: e => badge(e.module) },
+      { k: 'a', h: 'A', n: 1, v: e => e.a.tokens, f: e => fmt(e.a.tokens) },
+      { k: 'b', h: 'B', n: 1, v: e => e.b.tokens, f: e => `${fmt(e.b.tokens)}<div class="bar" style="width:${Math.max(2, 100 * e.b.tokens / maxB)}%"></div>` },
+      { k: 'c', h: 'C', n: 1, v: e => e.c.tokens, f: e => fmt(e.c.tokens) },
+      { k: 'depth', h: 'Depth', n: 1, v: e => e.depth },
+      { k: 'classes', h: 'Classes', n: 1, v: e => e.classes },
+      { k: 'mods', h: 'Modules', n: 1, v: e => e.modules.length }
+    ];
+    function apply() {
+      const f = $('#ef').value.toLowerCase(), k = $('#ek').value, m = $('#em').value;
+      const rows = G.entries.filter(e => (!f || e.id.toLowerCase().includes(f)) && (!k || e.kind === k) && (!m || e.module === m));
+      $('#ec').textContent = `${rows.length} of ${G.entries.length}`;
+      table($('#et'), cols, rows, { sort: 'b', onRow: detail });
+    }
+    ['#ef', '#ek', '#em'].forEach(s => $(s).addEventListener('input', apply));
+    apply();
+
+    function detail(e) {
+      const kids = {};
+      e.calls.forEach(c => { const [f, t] = c.split('|'); (kids[f] = kids[f] || []).push(t); });
+      const seen = new Set();
+      function node(key, path) {
+        const mi = G.methods[key] || { type: key.split('::')[0], name: key.split('::')[1] };
+        const label = `${esc(short(mi.type))}.<b>${esc(mi.name)}</b> <span class="m">${mi.lines ? mi.lines + ' lines' : ''}</span> <span class="dot" title="${esc(modName[mi.module] || '')}" style="background:${modColor[mi.module] || '#999'}"></span>`;
+        if (path.has(key)) return `<li class="again">${label} (recursive)</li>`;
+        if (seen.has(key)) return `<li class="again">${label} (see above)</li>`;
+        seen.add(key);
+        const ch = (kids[key] || []).filter((x, i, a) => a.indexOf(x) === i);
+        const p2 = new Set(path); p2.add(key);
+        return `<li>${label}${ch.length ? `<ul>${ch.map(c => node(c, p2)).join('')}</ul>` : ''}</li>`;
+      }
+      $('#ed').innerHTML = `<b>${esc(e.id)}</b> ${badge(e.module)}
+        <div class="kv">
+          <div>A · needed</div><div>${fmt(e.a.tokens)} tokens · ${fmt(e.a.lines)} lines</div>
+          <div>B · on path</div><div>${fmt(e.b.tokens)} tokens · ${fmt(e.b.lines)} lines · ${e.b.files.length} files</div>
+          <div>C · closure</div><div>${fmt(e.c.tokens)} tokens · ${fmt(e.c.files)} files · ${e.c.types} classes · ${e.c.modules} modules</div>
+          <div>Call depth</div><div>${e.depth} · ${e.methods} methods in ${e.classes} classes</div>
+          <div>Modules on path</div><div>${e.modules.map(badge).join(' ')}</div>
+          <div>Databases</div><div>${e.dbContexts.map(esc).join(', ') || '<span class="sub">none reached</span>'}</div>
+        </div>
+        <div class="tree"><ul>${e.roots.map(r => node(r, new Set())).join('')}</ul></div>
+        <details><summary>Interfaces crossed (${e.interfaces.length})</summary><div class="mono">${e.interfaces.map(short).map(esc).join('<br>')}</div></details>
+        <details><summary>Types used (${e.refs.length})</summary><div class="mono">${e.refs.map(short).map(esc).join(', ')}</div></details>
+        <details><summary>Files on path (${e.b.files.length})</summary><div class="mono">${e.b.files.map(esc).join('<br>')}</div></details>`;
+    }
+  })();
+
+  // ---------- classes ----------
+  (function () {
+    const el = $('#s-classes');
+    el.innerHTML = `<div class="tools"><input id="cf" placeholder="Filter classes" size="30">
+      <select id="cm"><option value="">All modules</option>${modules.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select><span class="sub" id="cc"></span></div>
+      <div class="split"><div class="wrap" id="ct"></div><div class="detail" id="cd"><span class="sub">Select a class to see what it depends on and what uses it.</span></div></div>`;
+    const byId = Object.fromEntries(G.types.map(t => [t.id, t]));
+    const out = {}, inc = {};
+    G.edges.forEach(e => { (out[e.from] = out[e.from] || []).push(e); (inc[e.to] = inc[e.to] || []).push(e); });
+    const cols = [
+      { k: 'name', h: 'Class', v: t => t.name, f: t => `${esc(t.name)}${t.isDbContext ? ' <span class="chip">DbContext</span>' : ''}<div class="sub">${esc(t.project)}</div>` },
+      { k: 'module', h: 'Module', v: t => modName[t.module] || t.module, f: t => badge(t.module) },
+      { k: 'fanOut', h: 'Depends on', n: 1, v: t => t.fanOut },
+      { k: 'fanIn', h: 'Used by', n: 1, v: t => t.fanIn },
+      { k: 'lines', h: 'Lines', n: 1, v: t => t.lines, f: t => fmt(t.lines) },
+      { k: 'tokens', h: 'Tokens', n: 1, v: t => t.tokens, f: t => fmt(t.tokens) }
+    ];
+    const line = (id, e, dirOut) => {
+      const t = byId[id] || { name: short(id), module: '' };
+      return `<div>${badge(t.module)} ${esc(t.name)}${e.via ? ` <span class="sub">via ${esc(short(e.via))}</span>` : ''}${e.kind !== 'ctor' ? ` <span class="sub">(${esc(e.kind)})</span>` : ''}</div>`;
+    };
+    function detail(t) {
+      const o = out[t.id] || [], i = inc[t.id] || [];
+      $('#cd').innerHTML = `<b>${esc(t.name)}</b> ${badge(t.module)}<div class="sub mono">${t.files.map(esc).join('<br>')}</div>
+        <h2>Depends on (${o.length})</h2>${o.map(e => line(e.to, e, true)).join('') || '<span class="sub">nothing</span>'}
+        <h2>Used by (${i.length})</h2>${i.map(e => line(e.from, e, false)).join('') || '<span class="sub">nothing</span>'}`;
+    }
+    function apply() {
+      const f = $('#cf').value.toLowerCase(), m = $('#cm').value;
+      const rows = G.types.filter(t => (!f || t.name.toLowerCase().includes(f)) && (!m || t.module === m));
+      $('#cc').textContent = `${rows.length} of ${G.types.length}`;
+      table($('#ct'), cols, rows, { sort: 'fanOut', onRow: detail });
+    }
+    ['#cf', '#cm'].forEach(s => $(s).addEventListener('input', apply));
+    apply();
+  })();
+
+  // ---------- matrix ----------
+  (function () {
+    const ids = modules.map(m => m.id).filter(id => G.matrix[id] || Object.values(G.matrix).some(r => r[id]));
+    const max = Math.max(1, ...ids.flatMap(r => ids.map(c => r !== c ? (G.matrix[r]?.[c] || 0) : 0)));
+    let h = `<p class="sub">Rows depend on columns. Each cell counts class-to-class dependencies (constructor and endpoint parameters; an interface counts toward its implementation). The diagonal, in grey, is dependencies inside a module.</p>
+      <div class="wrap"><table class="matrix"><thead><tr><th></th>${ids.map(c => `<th>${badge(c)}</th>`).join('')}<th>Out</th></tr></thead><tbody>`;
+    ids.forEach(r => {
+      let rowOut = 0;
+      h += `<tr><th class="rowh">${badge(r)}</th>${ids.map(c => {
+        const v = G.matrix[r]?.[c] || 0;
+        if (r !== c) rowOut += v;
+        if (!v) return '<td></td>';
+        if (r === c) return `<td class="sub">${v}</td>`;
+        return `<td style="background:rgba(var(--heat),${(0.12 + 0.75 * v / max).toFixed(2)});color:${v / max > .5 ? '#fff' : 'inherit'}">${v}</td>`;
+      }).join('')}<td class="n"><b>${rowOut}</b></td></tr>`;
+    });
+    h += `</tbody></table></div>`;
+    $('#s-matrix').innerHTML = h;
+  })();
+
+  // ---------- mapping ----------
+  (function () {
+    let h = `<p class="sub">Every class in the dependency graph, by module, as assigned by the rules in <span class="mono">${esc(M.config)}</span>. Change the rules there and run the script again.</p>`;
+    modules.forEach(m => {
+      const members = G.types.filter(t => t.module === m.id);
+      if (!members.length) return;
+      const byProject = {};
+      members.forEach(t => (byProject[t.project] = byProject[t.project] || []).push(t.name));
+      h += `<h2>${badge(m.id)} <span class="sub">${members.length} classes</span></h2><div class="wrap" style="padding:8px 12px">${Object.keys(byProject).sort().map(p => `<div><span class="sub">${esc(p)}:</span> ${[...new Set(byProject[p])].sort().map(esc).join(', ')}</div>`).join('')}</div>`;
+    });
+    $('#s-mapping').innerHTML = h;
+  })();
+
+  // ---------- git ----------
+  if (M.git) (function () {
+    const g = M.git;
+    const r = (l, s) => `<tr><td>${l}</td><td class="n">${fmt(s.median)}</td><td class="n">${fmt(s.p90)}</td><td class="n">${fmt(s.max)}</td></tr>`;
+    $('#s-git').innerHTML = `<p class="sub">${g.changes} merged changes since ${esc(g.since)}. Production paths exclude tests.</p>
+      <div class="wrap"><table><thead><tr><th>Per change</th><th class="n">Median</th><th class="n">p90</th><th class="n">Max</th></tr></thead><tbody>
+      ${r('Files', g.files)}${r('Projects', g.projects)}${r('Production files', g.prodFiles)}${r('Production projects', g.prodProjects)}${r('Lines changed', g.linesChanged)}
+      </tbody></table></div><h2>Changes</h2><div class="wrap" id="gt"></div>`;
+    table($('#gt'), [
+      { k: 'date', h: 'Date', v: c => c.date },
+      { k: 'subject', h: 'Change', v: c => c.subject },
+      { k: 'fileCount', h: 'Files', n: 1, v: c => c.fileCount },
+      { k: 'projectCount', h: 'Projects', n: 1, v: c => c.projectCount, f: c => `<span title="${esc(c.projects.join(', '))}">${c.projectCount}</span>` },
+      { k: 'prodFileCount', h: 'Prod files', n: 1, v: c => c.prodFileCount },
+      { k: 'lines', h: 'Lines', n: 1, v: c => c.lines, f: c => fmt(c.lines) }
+    ], M.changes, { sort: 'date' });
+  })();
+
+  show((location.hash || '#overview').slice(1));
+})();
+</script>
+</body>
+</html>

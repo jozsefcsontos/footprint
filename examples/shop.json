@@ -1,0 +1,42 @@
+{
+  "name": "shop",
+  "root": "../../shop",
+  "include": ["^src/"],
+  "exclude": ["/Migrations/", "\\.Designer\\.cs$", "\\.g\\.cs$"],
+  "unwrapGenerics": ["Lazy", "IEnumerable", "IReadOnlyList", "IReadOnlyCollection", "IList", "ICollection", "List", "Func"],
+  "lambdaDepsInvocation": "^Map(Get|Post|Put|Patch|Delete|Methods)?$",
+  "modules": [
+    { "id": "catalog", "name": "Catalog" },
+    { "id": "ordering", "name": "Ordering" },
+    { "id": "customers", "name": "Customers" },
+    { "id": "data", "name": "Shared DbContext" },
+    { "id": "shared", "name": "Shared infrastructure" }
+  ],
+  "moduleRules": [
+    { "module": "data", "name": "^(ShopDbContext|UnitOfWork|IUnitOfWork)$" },
+    { "module": "catalog", "project": "^Shop\\.Catalog(\\.Contracts)?$" },
+    { "module": "ordering", "path": "^src/Shop\\.Core/Ordering/" },
+    { "module": "ordering", "name": "Order|Basket|Checkout" },
+    { "module": "customers", "namespace": "^Shop\\.Core\\.Customers" },
+    { "module": "shared", "project": "^Shop\\." }
+  ],
+  "entryPoints": [
+    { "kind": "controller", "name": "Controller$", "methods": ".*" },
+    { "kind": "endpoint", "contains": "\\.Map(Get|Post|Put|Patch|Delete|Methods)\\s*\\(", "methods": ".*", "nonPublic": true, "granularity": "class" },
+    { "kind": "job", "name": "Job$", "project": "^Shop\\.Jobs$", "methods": ".*", "nonPublic": true, "granularity": "class" },
+    { "kind": "hosted service", "baseList": "\\b(BackgroundService|IHostedService)\\b", "methods": ".*", "nonPublic": true, "granularity": "class" },
+    { "kind": "message handler", "baseList": "\\b(IConsumer|INotificationHandler|IRequestHandler)\\b", "methods": "^(Handle|Consume)$", "granularity": "class" }
+  ],
+  "counters": [
+    { "label": "Repositories", "typeName": "Repository$" },
+    { "label": "Repositories that call SaveChanges", "typeName": "Repository$", "textMatches": "SaveChanges" },
+    { "label": "Classes that depend on IUnitOfWork", "dependsOn": "^IUnitOfWork$" },
+    { "label": "Service interfaces", "typeName": "^I\\w+Service$", "includeInterfaces": true }
+  ],
+  "git": {
+    "since": "2026-06-01",
+    "messagePattern": "^Merge pull request #",
+    "testPathPattern": "^tests/",
+    "productionPathPattern": "^src/"
+  }
+}
