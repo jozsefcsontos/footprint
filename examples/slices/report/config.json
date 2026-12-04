@@ -1,0 +1,28 @@
+{
+  "name": "Shop, vertical slices",
+  "root": ".",
+  "model": "claude-opus-5-5",
+  "include": ["^src/"],
+  "exclude": ["/(bin|obj)/"],
+  "unwrapGenerics": ["IEnumerable", "IReadOnlyList", "List", "Func"],
+  "lambdaDepsInvocation": "^Map(Get|Post|Put|Patch|Delete)$",
+  "modules": [
+    { "id": "catalog", "name": "Catalog" },
+    { "id": "ordering", "name": "Ordering" },
+    { "id": "customers", "name": "Customers" },
+    { "id": "shared", "name": "Shared", "shared": true }
+  ],
+  "moduleRules": [
+    { "module": "catalog", "path": "/Features/Catalog/" },
+    { "module": "ordering", "path": "/Features/Ordering/" },
+    { "module": "customers", "path": "/Features/Customers/" },
+    { "module": "shared", "project": "." }
+  ],
+  "entryPoints": [
+    { "kind": "endpoint", "name": "Endpoint$", "methods": "^Map", "granularity": "class" },
+    { "kind": "job", "name": "Job$", "methods": ".*", "nonPublic": true, "granularity": "class" }
+  ],
+  "counters": [
+    { "label": "Interfaces", "typeName": "^I[A-Z]", "includeInterfaces": true }
+  ]
+}

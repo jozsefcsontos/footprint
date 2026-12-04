@@ -301,6 +301,24 @@ try {
     Check 'change 2: production projects (outside src/ left out)' $c2.prodProjectCount 1
     Check 'change 2: lines' $c2.lines 2
     Check 'projects per change: max' $meta.git.projects.max 3
+
+    # --- examples: the same shop, layered and in vertical slices; the comparison they exist to show ---
+    $example = @{}
+    foreach ($x in 'layered', 'slices') {
+        $exOut = Join-Path $work "example-$x"
+        $log = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $repo "examples/$x/$x.json") -OutDir $exOut 2>&1
+        if ($LASTEXITCODE) { throw "footprint.ps1 failed on examples/$($x):`n$($log -join "`n")" }
+        $example[$x] = (Get-Content (Join-Path $exOut 'graph.json') -Raw | ConvertFrom-Json -Depth 64)
+    }
+    $median = { param($g, $k) $v = @($g.entries | ForEach-Object { $_.$k.lines } | Sort-Object); $v[[int][Math]::Floor($v.Count / 2)] }
+    $L = $example.layered.graph; $V = $example.slices.graph
+    Check 'examples: the same 14 features' "$($L.totals.entryPoints) $($V.totals.entryPoints)" '14 14'
+    Check 'examples: no ambiguous or unassigned classes' "$($L.totals.ambiguousNames)$($L.totals.unassigned)$($V.totals.ambiguousNames)$($V.totals.unassigned)" '0000'
+    Check 'examples: slices open less than half as much' ((& $median $V 'b') * 2 -lt (& $median $L 'b')) $true
+    Check 'examples: slices reach less than a third as much' ((& $median $V 'c') * 3 -lt (& $median $L 'c')) $true
+    Check 'examples: layered features cross modules' ($L.totals.crossModuleEdges -gt 0) $true
+    Check 'examples: slices do not (Shared is a shared module)' "$($V.totals.crossModuleEdges) $(@($V.modules | Where-Object shared).id)" '0 shared'
+    Check 'examples: no absolute paths in the output' ($example.slices.meta.root) '.'
 }
 finally {
     if ($Keep) { Write-Host "Kept $work" }

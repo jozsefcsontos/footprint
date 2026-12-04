@@ -1,0 +1,27 @@
+{
+  "name": "Shop, layered",
+  "root": ".",
+  "model": "claude-opus-5-5",
+  "include": ["^src/"],
+  "exclude": ["/(bin|obj)/"],
+  "unwrapGenerics": ["IEnumerable", "IReadOnlyList", "List", "Func"],
+  "modules": [
+    { "id": "catalog", "name": "Catalog" },
+    { "id": "ordering", "name": "Ordering" },
+    { "id": "customers", "name": "Customers" },
+    { "id": "shared", "name": "Shared", "shared": true }
+  ],
+  "moduleRules": [
+    { "module": "catalog", "name": "Product" },
+    { "module": "ordering", "name": "Order|Discount|Inventory|Shipping" },
+    { "module": "customers", "name": "Customer" },
+    { "module": "shared", "project": "." }
+  ],
+  "entryPoints": [
+    { "kind": "controller", "name": "Controller$", "methods": ".*" },
+    { "kind": "job", "name": "Job$", "methods": ".*", "nonPublic": true, "granularity": "class" }
+  ],
+  "counters": [
+    { "label": "Interfaces", "typeName": "^I[A-Z]", "includeInterfaces": true }
+  ]
+}

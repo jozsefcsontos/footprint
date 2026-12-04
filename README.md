@@ -20,6 +20,10 @@ pwsh ./footprint.ps1 -Init C:/repos/my-app -Config ./out/my-app/my-app.json
 # 2. Review the module rules in my-app.json (see "Modules" below), then run it
 pwsh ./footprint.ps1 -Config ./out/my-app/my-app.json
 
+# Tokens are estimated for the model in the config ("model", claude-opus-5-5 from -Init);
+# -Model picks another one for a run (see "Tokens" below)
+pwsh ./footprint.ps1 -Config ./out/my-app/my-app.json -Model claude-sonnet-5-5
+
 # 3. Open the viewer
 Invoke-Item ./out/my-app/2026-12-03-1a2b3c4/index.html
 ```
@@ -45,6 +49,28 @@ A snapshot folder holds:
 Pass `-OutDir` to write a snapshot somewhere else.
 
 Be careful about committing snapshots or configs for private code: they list your class names, method names, commit subjects and paths. This repository ignores `out/` and `*.local.json`, so you can keep private codebases under `out/` next to the script.
+
+## Example: layered vs. vertical slices
+
+[`examples/`](examples/) holds the same small shop twice: 13 HTTP endpoints and a nightly job, with the same behaviour, written in two styles that both build.
+- [`layered`](examples/layered/): controllers call large `ProductManager`, `OrderManager` and `CustomerManager` classes with 5 to 10 injected services each, over repositories and shared services such as notifications and pricing. A common style in real codebases.
+- [`slices`](examples/slices/): vertical slices. Each feature is one file with its endpoint, request, response and handler, and the handler gets only what that feature uses.
+
+What Footprint measures for them, per feature (typical, and the worst 10% in brackets):
+
+| | Layered | Vertical slices |
+|---|---:|---:|
+| Code | 44 files, 1,079 lines | 26 files, 853 lines |
+| Needed: the code the feature runs | 101 lines | 40 lines |
+| Opened: what you read to follow it | 444 lines in 18 files (595) | 122 lines in 5 files (187) |
+| Reachable through its dependencies | 483 lines | 109 lines |
+| Tokens an AI agent loads | 5,023 (6,577) | 1,279 (1,912) |
+| Modules it touches | 3 | 2 |
+| Dependencies between feature modules | 6 | 0 |
+
+To change one feature in the layered version you read about 3.5 times as much code, an agent loads about 4 times as many tokens, and a typical feature is wired to about half of the codebase instead of an eighth. Each example has its config and its report: [`layered/report/report.md`](examples/layered/report/report.md) and [`slices/report/report.md`](examples/slices/report/report.md). To see the viewer, open `report/index.html` from a clone.
+
+The examples are small, so the ratio of Opened to Needed is close in both. The absolute numbers show the difference, and in a real codebase they grow with every feature.
 
 ## What it measures
 
@@ -163,6 +189,8 @@ A config is JSON; comments and trailing commas are allowed. Relative paths, incl
 
 `modules` lists the modules with an `id` and a display `name`. Each class goes to the first rule in `moduleRules` that matches it. A rule may set any of `project` (the nearest `.csproj` name), `path`, `name` (the class name) and `namespace`; when a rule sets several, all of them must match. A class that no rule matches is reported as *Unassigned*.
 
+Mark a module `"shared": true` when every module may use it, such as shared infrastructure or a shared kernel. Dependencies into it still show in the matrix, but they don't count as crossing a module boundary.
+
 The rules are where your judgement goes. Map classes to the modules you *want*, not just the projects you have, and the matrix shows how far the code is from that.
 
 ### Entry points
@@ -177,9 +205,9 @@ Each rule in `entryPoints` picks classes, and the methods that count as entry po
 | `contains` | A pattern the class source must contain, such as `\\.MapGet\\(`. |
 | `methods` | A pattern for method names. The default is `.*`. |
 | `nonPublic` | Also count non-public methods. Use it for jobs and hosted services. |
+| `granularity` | `method` (the default) gives one entry per method. `class` gives one entry per class, with all its matching methods together. |
 
 Static methods count only in a static class, such as a Minimal API endpoint class with a `MapX(this IEndpointRouteBuilder app)` method. In other classes they are taken as helpers.
-| `granularity` | `method` (the default) gives one entry per method. `class` gives one entry per class, with all its matching methods together. |
 
 ### Counters
 

@@ -75,6 +75,8 @@ namespace Footprint
         List<EntryRule> entryRules = new List<EntryRule>();
         List<Counter> counters = new List<Counter>();
         List<KeyValuePair<string, string>> modules = new List<KeyValuePair<string, string>>();
+        // modules every other module may use, such as shared infrastructure: depending on them is not a crossing
+        HashSet<string> sharedModules = new HashSet<string>();
 
         Dictionary<string, TypeEntry> types = new Dictionary<string, TypeEntry>();
         Dictionary<string, List<TypeEntry>> byName = new Dictionary<string, List<TypeEntry>>();
@@ -135,7 +137,11 @@ namespace Footprint
             foreach (var x in Arr(c, "unwrapGenerics")) unwrap.Add(x.GetString());
             var li = Str(c, "lambdaDepsInvocation");
             if (li != null) lambdaInvocation = new Regex(li);
-            foreach (var m in Arr(c, "modules")) modules.Add(new KeyValuePair<string, string>(Str(m, "id"), Str(m, "name")));
+            foreach (var m in Arr(c, "modules"))
+            {
+                modules.Add(new KeyValuePair<string, string>(Str(m, "id"), Str(m, "name")));
+                if (Bool(m, "shared")) sharedModules.Add(Str(m, "id"));
+            }
             foreach (var r in Arr(c, "moduleRules"))
                 moduleRules.Add(new ModuleRule { Module = Str(r, "module"), Project = Str(r, "project"), Path = Str(r, "path"), Name = Str(r, "name"), Namespace = Str(r, "namespace") });
             foreach (var r in Arr(c, "entryPoints"))
@@ -1015,7 +1021,7 @@ namespace Footprint
 
             var output = new
             {
-                modules = modules.Select(m => new { id = m.Key, name = m.Value }).ToList(),
+                modules = modules.Select(m => new { id = m.Key, name = m.Value, shared = sharedModules.Contains(m.Key) }).ToList(),
                 totals = new
                 {
                     files = files.Count,
@@ -1028,7 +1034,7 @@ namespace Footprint
                     interfaces = topLevel.Count(t => t.Kind == "interface"),
                     nodes = nodes.Count,
                     edges = edges.Count(e => e.Kind != "inherits"),
-                    crossModuleEdges = edges.Count(e => e.Kind != "inherits" && e.From.Module != e.To.Module),
+                    crossModuleEdges = edges.Count(e => e.Kind != "inherits" && e.From.Module != e.To.Module && !sharedModules.Contains(e.To.Module)),
                     entryPoints = entries.Count,
                     ambiguousNames = ambiguities.Count
                 },

@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `examples/layered` and `examples/slices`: the same shop written in layers and in vertical slices, with their configs and reports, and a comparison in the README. Both build with `dotnet build`. The tests check that the comparison holds.
+- Shared modules: `"shared": true` on a module means every module may use it, so dependencies into it don't count as crossing a module boundary.
+
+### Changed
+
+- `graph.json` records `root` as the config gives it, not as an absolute path, so a snapshot doesn't reveal where the code was on disk.
+- The AI-agent finding says "less than 1%" of the context window rather than 0%, and the modules finding says when nothing crosses a module boundary.
+- The README's quick start shows `-Model`.
+
+### Fixed
+
+- In the README, the `granularity` row of the entry point table had come apart from the table.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

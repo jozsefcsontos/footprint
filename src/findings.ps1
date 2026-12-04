@@ -71,7 +71,7 @@ function Get-Findings($graph, $gitStats, $changes, $cfg, $tokens) {
         if ($over) { $text += "$(N $over) of $(N $entries.Count) entry points load more than 100,000 tokens before the agent has written anything. " }
         $top = @($entries | Sort-Object { $_.b.tokens } -Descending | Select-Object -First 5)
         if ($tokens.context) {
-            $text += "The largest, $($top[0].id), takes $(Pct $top[0].b.tokens $tokens.context)% of the model's $(if ($tokens.context -ge 1000000) { "$($tokens.context / 1000000)M" } else { "$($tokens.context / 1000)K" })-token context window. "
+            $text += "The largest, $($top[0].id), takes $(if (100 * $top[0].b.tokens -lt $tokens.context) { "less than 1" } else { Pct $top[0].b.tokens $tokens.context })% of the model's $(if ($tokens.context -ge 1000000) { "$($tokens.context / 1000000)M" } else { "$($tokens.context / 1000)K" })-token context window. "
         }
         $text += "Tokens are $($tokens.note)."
         $f = New-Finding 'agents' `
@@ -186,10 +186,14 @@ function Get-Findings($graph, $gitStats, $changes, $cfg, $tokens) {
             foreach ($c in $r.Value.PSObject.Properties) { if ($r.Name -ne $c.Name) { [pscustomobject]@{ from = $r.Name; to = $c.Name; n = $c.Value } } }
         }
         $name = @{}; foreach ($m in $graph.modules) { $name[$m.id] = $m.name }; $name['unassigned'] = 'Unassigned'
+        # a dependency on a shared module (infrastructure every module may use) is not a crossing
+        $shared = @($graph.modules | Where-Object shared | ForEach-Object id)
+        $flows = @($flows | Where-Object { $_.to -notin $shared })
         $text = if ($byProject) {
             ("The modules here are the projects, so this mostly shows layering (for example API to business logic to data access), " +
              "where crossing is expected. To see how features depend on each other, map classes to features in the module rules of $($cfg.name).")
-        } else { 'Each crossing is a dependency that needs a stable, public contract if the modules are to be separated or owned by different teams. The largest flows are below.' }
+        } elseif ($t.crossModuleEdges -eq 0) { 'No class depends on a class in another module, so each module can change, and be owned, on its own.' } else { 'Each crossing is a dependency that needs a stable, public contract if the modules are to be separated or owned by different teams. The largest flows are below.' }
+        if ($shared.Count) { $text += " Dependencies on $(($shared | ForEach-Object { $name[$_] }) -join ', ') are not counted: every module may use $(if ($shared.Count -eq 1) { 'it' } else { 'them' })." }
         $f = New-Finding 'modules' `
             "$(Pct $t.crossModuleEdges $t.edges)% of the dependencies between classes cross module boundaries." `
             $text `

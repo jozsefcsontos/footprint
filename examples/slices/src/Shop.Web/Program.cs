@@ -1,0 +1,43 @@
+using Shop.Web.Common;
+using Shop.Web.Data;
+using Shop.Web.Features.Catalog;
+using Shop.Web.Features.Customers;
+using Shop.Web.Features.Ordering;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddSingleton<ShopStore>();
+builder.Services.AddSingleton<IClock, SystemClock>();
+builder.Services.AddSingleton<AuditLog>();
+builder.Services.AddSingleton<IEmailSender, ConsoleEmailSender>();
+builder.Services.AddSingleton<Stock>();
+builder.Services.AddSingleton<ListProductsHandler>();
+builder.Services.AddSingleton<GetProductHandler>();
+builder.Services.AddSingleton<CreateProductHandler>();
+builder.Services.AddSingleton<ChangeProductPriceHandler>();
+builder.Services.AddSingleton<DiscontinueProductHandler>();
+builder.Services.AddSingleton<PlaceOrderHandler>();
+builder.Services.AddSingleton<CancelOrderHandler>();
+builder.Services.AddSingleton<ShipOrderHandler>();
+builder.Services.AddSingleton<GetOrderHandler>();
+builder.Services.AddSingleton<ListCustomerOrdersHandler>();
+builder.Services.AddSingleton<RegisterCustomerHandler>();
+builder.Services.AddSingleton<GetCustomerHandler>();
+builder.Services.AddSingleton<ChangeCustomerAddressHandler>();
+builder.Services.AddHostedService<AbandonedOrdersJob>();
+
+var app = builder.Build();
+app.MapListProducts();
+app.MapGetProduct();
+app.MapCreateProduct();
+app.MapChangeProductPrice();
+app.MapDiscontinueProduct();
+app.MapPlaceOrder();
+app.MapCancelOrder();
+app.MapShipOrder();
+app.MapGetOrder();
+app.MapListCustomerOrders();
+app.MapRegisterCustomer();
+app.MapGetCustomer();
+app.MapChangeCustomerAddress();
+app.Run();
