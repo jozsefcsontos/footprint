@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-04
+
 ### Added
 
 - `examples/layered` and `examples/slices`: the same shop written in layers and in vertical slices, with their configs and reports, and a comparison in the README. Both build with `dotnet build`. The tests check that the comparison holds.
@@ -58,6 +60,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Output per snapshot: `graph.json`, `report.md`, and `index.html`, a local viewer with no server and light and dark modes.
 - `-Init`: writes a starter config. It classifies projects, maps one module per project, detects entry points and the git merge convention, and writes notes.
 
-[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/jozsefcsontos/footprint/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/jozsefcsontos/footprint/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/jozsefcsontos/footprint/releases/tag/v0.1.0

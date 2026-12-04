@@ -37,7 +37,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # shown in the viewer and report.md, and written to graph.json; keep it in step with CHANGELOG.md
-$FootprintVersion = '0.3.0-dev'
+$FootprintVersion = '0.3.0'
 $FootprintUrl = 'https://github.com/jozsefcsontos/footprint'
 
 # Token estimates per model, offline. Claude models from Opus 4.7, Sonnet 5 and Haiku 5.5 on use a tokenizer that
