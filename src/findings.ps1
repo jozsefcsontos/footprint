@@ -75,7 +75,7 @@ function Get-Findings($graph, $gitStats, $changes, $cfg, $tokens) {
         }
         $text += "Tokens are $($tokens.note)."
         $f = New-Finding 'agents' `
-            "To change a typical feature, $who loads about $(Tokens $bT.median) of code; for 1 in 10 features, $(N $bT.p90) or more." `
+            "To change a typical feature, $who loads about $(Tokens $bT.median) of code; $(N @($entries | Where-Object { $_.b.tokens -ge $bT.p90 }).Count) of $(N $entries.Count) features load $(N $bT.p90) or more." `
             $text `
             ("An agent pays for every token it loads, in time and money, and code the change does not need crowds out what it does: " +
              "the more it has to hold, the easier it is to miss something. Splitting large classes cuts this as much as it cuts reading for people.")
@@ -96,13 +96,13 @@ function Get-Findings($graph, $gitStats, $changes, $cfg, $tokens) {
         $p = if ($prod) { $gitStats.prodProjects } else { $gitStats.projects }
         $fl = if ($prod) { $gitStats.prodFiles } else { $gitStats.files }
         $what = if ($prod) { 'production code (tests left out)' } else { 'code' }
+        $countKey = if ($prod) { 'prodProjectCount' } else { 'projectCount' }
         $f = New-Finding 'cochange' `
-            "A typical change touches $(N $p.median) project$(if ($p.median -ne 1) { 's' }); 1 in 10 touches $(N $p.p90) or more." `
+            "A typical change touches $(N $p.median) project$(if ($p.median -ne 1) { 's' }); $(N @($changes | Where-Object { $_.$countKey -ge $p.p90 }).Count) of $(N $changes.Count) touched $(N $p.p90) or more." `
             ("Over $(N $gitStats.changes) merged changes since $($gitStats.since), a typical change edited $(N $fl.median) files of $what " +
              "and $(Lines $gitStats.linesChanged.median) in all. The largest touched $(N $p.max) projects.") `
             ("A change that spreads over many projects is harder to review, test and release, and needs people who know all of them. " +
              "As the structure improves, these numbers should go down.")
-        $countKey = if ($prod) { 'prodProjectCount' } else { 'projectCount' }
         $f.columns = @('Widest changes', 'Date', 'Projects', 'Files')
         $f.rows = @($changes | Sort-Object { $_.$countKey }, { $_.fileCount } -Descending | Select-Object -First 5 | ForEach-Object {
                 @{ cells = @($_.subject, $_.date, (N $_.$countKey), (N $(if ($prod) { $_.prodFileCount } else { $_.fileCount }))) }
@@ -164,7 +164,7 @@ function Get-Findings($graph, $gitStats, $changes, $cfg, $tokens) {
             Sort-Object { $_.reachEntries * $_.reach.lines }, name -Descending | Select-Object -First 5 |
             Sort-Object reachEntries, name -Descending)
         $f = New-Finding 'reach' `
-            "1 in 10 entry points is wired to $(Pct $cL.p90 $codeLines)% or more of the codebase." `
+            "$(N @($entries | Where-Object { $_.c.lines -ge $cL.p90 }).Count) of $(N $entries.Count) entry points are wired to $(Pct $cL.p90 $codeLines)% or more of the codebase." `
             ("Through the dependencies injected into their constructors, those entry points can reach $(Lines $cL.p90) or more, " +
              "out of $(Lines $t.lines) of C# in all. Most of it flows through a few shared classes.") `
             ("Everything a feature can reach is something a change might affect, and something a reader or an AI assistant may have to check. " +

@@ -265,10 +265,10 @@ try {
     Check 'reading: title' ($finding.reading.title -match '^To change one feature, a developer reads about [\d.]+× more code than the feature uses\.$') $true
     Check 'reading: rows' $finding.reading.rows.Count 3
     Check 'agents: second finding' $data.findings[1].id 'agents'
-    Check 'agents: title' ($finding.agents.title -match '^To change a typical feature, an AI coding agent loads about [\d,]+ tokens of code; for 1 in 10 features, [\d,]+ or more\.$') $true
+    Check 'agents: title' ($finding.agents.title -match '^To change a typical feature, an AI coding agent loads about [\d,]+ tokens of code; [\d,]+ of 6 features load [\d,]+ or more\.$') $true
     Check 'agents: largest first, linked' "$($finding.agents.figure.items[0].name) $($finding.agents.figure.items[0].link.tab)" 'OrdersController.Post entries'
     Check 'tokens: no model means 4 characters per token' "$($meta.tokens.model)|$($meta.tokens.charsPerToken)|$($meta.tokens.note)" '|4|estimated at 4 characters per token'
-    Check 'cochange: title' $finding.cochange.title 'A typical change touches 2 projects; 1 in 10 touches 2 or more.'
+    Check 'cochange: title' $finding.cochange.title 'A typical change touches 2 projects; 1 of 2 touched 2 or more.'
     Check 'cochange: widest change first' $finding.cochange.rows[0].cells[0] 'Merge pull request #1 from dev/feature1'
     Check 'hotspots: most expensive first' $finding.hotspots.rows[0].cells[0] 'OrdersController.Post'
     Check 'hotspots: link to the call tree' "$($finding.hotspots.rows[0].link.tab) $($finding.hotspots.rows[0].link.id)" 'entries OrdersController.Post'
