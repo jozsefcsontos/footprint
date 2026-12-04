@@ -4,21 +4,29 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
 ### Added
 
-- `tests/run.ps1`: checks the results on a sample codebase (`tests/shop`) against values worked out by hand, including co-change over a generated git history.
-- Findings: plain-language conclusions computed from the numbers, each with why it matters and the evidence. They cover reading overhead, co-change, the most expensive entry points, the files that most entry points read, shared classes that wire entry points to much of the codebase, module crossings, and how far to trust the numbers. They are the viewer's first tab and the first section of `report.md`, and are written to `graph.json`.
+- `tests/run.ps1`: checks the results on a sample codebase (`tests/shop`) against values worked out by hand, including merged changes over a generated git history.
+- Findings: plain-language conclusions computed from the numbers, each with why it matters and the evidence. They cover reading overhead, how far merged changes spread, the most expensive entry points, the files that most entry points read, shared classes that wire entry points to much of the codebase, module crossings, and how far to trust the numbers. They are the viewer's first tab and the first section of `report.md`, and are written to `graph.json`.
+- Tokens for a model: `"model"` in the config (or `-Model`) picks how tokens are estimated, offline: about 3.1 characters per token for current Claude models, 4 for earlier ones, or `"charsPerToken"` to set it. `-Init` writes `claude-opus-5-5`. `graph.json` records it as `meta.tokens`.
+- A finding for AI agents: how many tokens an agent loads to change a typical feature, the worst 10%, and the share of the model's context window the largest takes.
+- The viewer's **Sizes in Lines / Tokens** switch, on Numbers, Entry points and Classes.
 - `graph.json`: the size of every file (`fileSizes`), and per class its own reach (`reach`), how many entry points reach it (`reachEntries`) and whether it is an entry point.
 
 ### Changed
 
+- The viewer is redesigned for reading and presenting. Findings come first, each with a figure: the first one draws Needed, Opened and Reachable inside each other to scale, and the others use bar lists that link to the details, with a table view for each. It uses system fonts only (Bahnschrift or DIN Alternate for headlines), one blue for data, light and dark modes, keyboard navigation, and modules shown by name rather than by colour.
+- The version of Footprint appears in the viewer, in `report.md` and in `graph.json` (`meta.version`), linked to the project on GitHub (`meta.url`).
+- "Co-change" is called "Merged changes" in the viewer, `report.md` and the README.
 - The viewer and `report.md` use plain names: Needed, Opened and Reachable for A, B and C; typical, worst 10% and largest for median, p90 and max. The viewer shows lines next to tokens, explains each tab in one line, and links findings to the call trees and classes behind them.
 - Snapshots are written next to the config file (`<date>-<commit>/`), no longer under `out/<name>/` beside it, so a config and its snapshots share one folder. `-Init` creates the config's folder.
 - Each snapshot includes `config.json`, a copy of the config the run used.
 
 ### Fixed
 
-- Co-change counted the top-level folder of each changed file as its project, so in a `src/` and `tests/` layout every change touched one or two "projects". A file now counts toward the project of the nearest `.csproj` above it.
+- Merged changes (then called co-change) counted the top-level folder of each changed file as its project, so in a `src/` and `tests/` layout every change touched one or two "projects". A file now counts toward the project of the nearest `.csproj` above it.
 - Static methods were never entry points, so Minimal API endpoint classes in the usual style (a static class with a static `MapX` method) gave no entry points. Static methods now count in a static class.
 - Call depth depended on the order in which calls were visited when methods called each other in a cycle. It is now the longest chain of calls, with each method in a cycle counted once.
 - A call on a receiver whose type name was ambiguous skipped the extension-method lookup for the other candidates once one candidate matched.
@@ -35,5 +43,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - Output per snapshot: `graph.json`, `report.md`, and `index.html`, a local viewer with no server and light and dark modes.
 - `-Init`: writes a starter config. It classifies projects, maps one module per project, detects entry points and the git merge convention, and writes notes.
 
-[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/jozsefcsontos/footprint/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/jozsefcsontos/footprint/releases/tag/v0.1.0

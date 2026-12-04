@@ -39,7 +39,7 @@ A snapshot folder holds:
 |---|---|
 | `index.html` | The viewer, with the data embedded. Open it from disk. |
 | `report.md` | The same numbers as Markdown, for a pull request, a wiki page or a diff between snapshots. |
-| `graph.json` | The raw data: classes, dependencies, entry points with call trees, the module matrix and co-change. |
+| `graph.json` | The raw data: classes, dependencies, entry points with call trees, the module matrix and merged changes. |
 | `config.json` | A copy of the config the run used, so you can tell which rules each snapshot was made with. |
 
 Pass `-OutDir` to write a snapshot somewhere else.
@@ -50,7 +50,7 @@ Be careful about committing snapshots or configs for private code: they list you
 
 ### Context cost per entry point
 
-For each entry point, Footprint walks the calls it makes, through interfaces to their implementations, and counts three sizes. Tokens are estimated as characters / 4.
+For each entry point, Footprint walks the calls it makes, through interfaces to their implementations, and counts three sizes, in lines and in tokens (see [Tokens](#tokens)).
 
 | | Name | What it counts | Reads as |
 |---|---|---|---|
@@ -66,13 +66,25 @@ It also reports, per entry point:
 
 A large gap between A and C usually means wide classes: managers or services with many dependencies that each call uses only a little of.
 
+### Tokens
+
+Tokens are how much an AI coding agent has to load. Footprint estimates them offline from characters, for the model named in the config:
+
+```json
+"model": "claude-opus-5-5"
+```
+
+Current Claude models (Opus 4.7 and later, Sonnet 5 and later, Haiku 5.5, Fable) use a tokenizer that counts about 30% more tokens for the same text than earlier ones, so Footprint uses about 3.1 characters per token for them and 4 for the earlier ones (Opus 4.6, Sonnet 4.6, Haiku 4.5). The model also gives the context window that the AI-agent finding compares against. `-Model` on the command line overrides the config, and `"charsPerToken"` sets the ratio yourself. With no model, tokens are characters / 4. `-Init` writes `claude-opus-5-5`.
+
+Nothing is sent anywhere: these are estimates, close enough to compare entry points and snapshots, not an exact count.
+
 ### Structure
 
 - **Classes:** each injectable class with its fan-out (dependencies) and fan-in (dependents).
 - **Module matrix:** how many dependencies run from each module to each other module.
 - **Counters:** counts you define, such as "repositories that call `SaveChanges`" or "classes that depend on `IUnitOfWork`".
 
-### Co-change, from git
+### Merged changes, from git
 
 For every merged change since a date, Footprint counts the files, projects and lines touched, with and without tests, and reports the median, p90 and max. That tells you whether a "small" change in the codebase really stays small.
 
@@ -80,6 +92,7 @@ For every merged change since a date, Footprint counts the files, projects and l
 
 `index.html` opens on **Findings**: what the numbers say, in sentences you can show to a team or a manager without explaining the tool first. Each finding says why it matters and shows its evidence, linked to the details. The findings cover:
 - how much more code a developer reads than a feature uses (Opened against Needed)
+- how many tokens an AI agent loads to change a typical feature, and the worst entry points
 - how many projects a typical merged change touches
 - the entry points that are most expensive to change
 - the files that the most entry points read: where refactoring pays off most
@@ -93,9 +106,9 @@ For every merged change since a date, Footprint counts the files, projects and l
 - **Classes:** a sortable list. Click a class to see its dependencies and dependents.
 - **Module matrix:** the dependencies between modules.
 - **Module mapping:** which class landed in which module. Use it to review your rules.
-- **Co-change:** the git numbers and the list of changes.
+- **Merged changes:** how many files and projects each merged change touched, and the list of changes.
 
-It follows the system's light or dark mode.
+On Numbers, Entry points and Classes, **Sizes in Lines / Tokens** switches every size between lines, for people, and tokens, for AI agents; the viewer remembers the choice. It follows the system's light or dark mode. The header shows the commit, when the snapshot was made and the version of Footprint that made it.
 
 ## Configuration
 
@@ -187,7 +200,7 @@ Each counter counts classes that match all of its fields:
 
 A changed file counts toward the project of the nearest `.csproj` above it. A file outside every project counts toward its top-level folder (`docs/`), or `(root)`. The patterns match paths relative to the top of the git repository, which is not always `root`.
 
-Leave out `git` to skip co-change.
+Leave out `git` to skip the merged changes.
 
 ### What `-Init` detects
 
@@ -217,12 +230,12 @@ Because it doesn't use a compiler's semantic model, it can't see some things:
 
 When a type name matches more than one type in scope, the report lists it under *Ambiguous names*.
 
-The numbers are for comparing snapshots of the same codebase, and codebases with each other. They are not a precise token count for a specific model.
+The numbers are for comparing snapshots of the same codebase, and codebases with each other. Tokens are estimated from characters for the configured model, not counted with its tokenizer.
 
 ## Requirements
 
 - [PowerShell](https://learn.microsoft.com/powershell/scripting/install/installing-powershell) 7.4 or later, on Windows, Linux or macOS.
-- `git` on the `PATH`, for the commit stamp and co-change. Both are optional.
+- `git` on the `PATH`, for the commit stamp and the merged changes. Both are optional.
 
 The first run in a session compiles `src/Footprint.cs` with `Add-Type`, which takes a few seconds. A codebase of about 900 files takes about 15 seconds to analyse.
 
@@ -232,7 +245,7 @@ The first run in a session compiles `src/Footprint.cs` with `Add-Type`, which ta
 pwsh ./tests/run.ps1
 ```
 
-It runs Footprint on a small sample codebase in [`tests/shop`](tests/shop), with the config in [`tests/shop.json`](tests/shop.json), and checks the results against values worked out by hand. These include the dependencies, the module matrix, the counters, each entry point's call tree and its A, B and C sizes, and co-change over a git history that the script builds in a temporary folder. Pass `-Keep` to keep that folder and look at the snapshot. The sample also works as a small example to try the viewer on.
+It runs Footprint on a small sample codebase in [`tests/shop`](tests/shop), with the config in [`tests/shop.json`](tests/shop.json), and checks the results against values worked out by hand. These include the dependencies, the module matrix, the counters, each entry point's call tree and its Needed, Opened and Reachable sizes, and the merged changes over a git history that the script builds in a temporary folder. Pass `-Keep` to keep that folder and look at the snapshot. The sample also works as a small example to try the viewer on.
 
 ## License
 

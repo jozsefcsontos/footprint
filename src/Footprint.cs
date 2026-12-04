@@ -89,9 +89,14 @@ namespace Footprint
 
         static readonly CSharpParseOptions ParseOptions = new CSharpParseOptions(LanguageVersion.Preview);
 
-        public static string Run(string configPath)
+        // characters per token: footprint.ps1 picks it for the model in the config (4 when none is named)
+        double charsPerToken = 4;
+        long Tok(long chars) { return (long)Math.Floor(chars / charsPerToken); }
+
+        public static string Run(string configPath, double charsPerToken)
         {
             var a = new Analyzer();
+            a.charsPerToken = charsPerToken > 0 ? charsPerToken : 4;
             a.LoadConfig(File.ReadAllText(configPath), Path.GetDirectoryName(Path.GetFullPath(configPath)));
             a.Parse();
             a.ResolveTypes();
@@ -906,7 +911,7 @@ namespace Footprint
             var ifaces = new HashSet<TypeEntry>();
             var closure = Closure(t, ifaces);
             var paths = closure.SelectMany(x => x.Files).Concat(ifaces.SelectMany(i => i.Files)).ToList();
-            return new { tokens = FilesChars(paths) / 4, lines = FilesLines(paths) };
+            return new { tokens = Tok(FilesChars(paths)), lines = FilesLines(paths) };
         }
 
         object EntryResult(string id, string kind, TypeEntry type, string method, List<string> methods)
@@ -944,9 +949,9 @@ namespace Footprint
                 interfaces = w.Ifaces.Select(i => i.FullName).OrderBy(x => x).ToList(),
                 modules = w.Owners.Select(o => o.Module).Distinct().OrderBy(x => x).ToList(),
                 dbContexts = w.Db.Select(d => d.Name).Distinct().OrderBy(x => x).ToList(),
-                a = new { tokens = (w.MethodChars + refChars) / 4, lines = w.MethodLines + refLines },
-                b = new { tokens = FilesChars(bFiles) / 4, lines = FilesLines(bFiles), files = bFiles },
-                c = new { tokens = FilesChars(cFiles) / 4, lines = FilesLines(cFiles), files = cFiles.Count, types = closure.Count, modules = closure.Select(t => t.Module).Distinct().Count() },
+                a = new { tokens = Tok(w.MethodChars + refChars), lines = w.MethodLines + refLines },
+                b = new { tokens = Tok(FilesChars(bFiles)), lines = FilesLines(bFiles), files = bFiles },
+                c = new { tokens = Tok(FilesChars(cFiles)), lines = FilesLines(cFiles), files = cFiles.Count, types = closure.Count, modules = closure.Select(t => t.Module).Distinct().Count() },
                 roots = methods.Select(m => GroupKey(type, m)).ToList(),
                 calls = w.Calls.Select(c => c[0] + "|" + c[1]).Distinct().ToList(),
                 refs = w.Refs.Select(r => r.FullName).OrderBy(x => x).ToList()
@@ -1015,7 +1020,7 @@ namespace Footprint
                 {
                     files = files.Count,
                     lines = files.Values.Sum(f => f.Lines),
-                    tokens = files.Values.Sum(f => (long)f.Chars) / 4,
+                    tokens = Tok(files.Values.Sum(f => (long)f.Chars)),
                     unassigned = nodes.Count(t => t.Module == "unassigned"),
                     types = topLevel.Count,
                     publicTypes = topLevel.Count(t => t.IsPublic),
@@ -1036,7 +1041,7 @@ namespace Footprint
                     project = t.Project,
                     files = t.Files.OrderBy(f => f).ToList(),
                     lines = t.Lines,
-                    tokens = t.Chars / 4,
+                    tokens = Tok(t.Chars),
                     isPublic = t.IsPublic,
                     isDbContext = t.IsDbContext,
                     fanOut = outEdges.ContainsKey(t) ? outEdges[t].Where(e => e.Kind != "inherits").Select(e => e.Via ?? e.To).Distinct().Count() : 0,
@@ -1046,7 +1051,7 @@ namespace Footprint
                     reachEntries = reachEntries.ContainsKey(t) ? reachEntries[t] : 0
                 }).ToList(),
                 fileSizes = files.Values.OrderBy(f => f.Path, StringComparer.Ordinal)
-                    .ToDictionary(f => f.Path, f => new { tokens = f.Chars / 4, lines = f.Lines, project = f.Project }),
+                    .ToDictionary(f => f.Path, f => new { tokens = Tok(f.Chars), lines = f.Lines, project = f.Project }),
                 allTypes = types.Values.Where(t => t.Kind != "enum").OrderBy(t => t.Module).ThenBy(t => t.FullName)
                     .Select(t => new { id = t.FullName, name = t.Name, kind = t.Kind, module = t.Module, project = t.Project, node = nodes.Contains(t) }).ToList(),
                 edges = edges.Select(e => new { from = e.From.FullName, to = e.To.FullName, via = e.Via != null ? e.Via.FullName : null, kind = e.Kind }).ToList(),

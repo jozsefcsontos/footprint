@@ -14,7 +14,8 @@
       A  needed    - the methods reached by following calls, plus the DTO/entity/enum types they use
       B  on path   - whole files of every class on the call path, interfaces crossed and types used
       C  closure   - whole files of everything reachable through constructor dependencies
-    Tokens are estimated as characters / 4.
+    Tokens are estimated offline from characters: about 3.1 characters per token for current Claude models
+    (set "model" in the config, or -Model), 4 when no model is named, or "charsPerToken" to set it yourself.
 
     With -Init, writes a starter config for a codebase instead: one module per project (a .PublicApi,
     .Contracts or .Abstractions project joins its module), test/host/build/WebAssembly projects left out,
@@ -29,10 +30,32 @@ param(
     [string]$OutDir,
     [string]$Init,
     [string]$Name,
+    [string]$Model,
     [switch]$Force
 )
 
 $ErrorActionPreference = 'Stop'
+
+# shown in the viewer and report.md, and written to graph.json; keep it in step with CHANGELOG.md
+$FootprintVersion = '0.2.0'
+$FootprintUrl = 'https://github.com/jozsefcsontos/footprint'
+
+# Token estimates per model, offline. Claude models from Opus 4.7, Sonnet 5 and Haiku 5.5 on use a tokenizer that
+# counts the same text as about 30% more tokens than the earlier one, for which characters / 4 is the usual estimate.
+# context: the model's context window in tokens.
+$DefaultModel = 'claude-opus-5-5'
+$Models = [ordered]@{}
+foreach ($m in @(
+        @('claude-fable-5-2', 'Claude Fable 5.2', 3.1, 1000000), @('claude-fable-5-1', 'Claude Fable 5.1', 3.1, 1000000),
+        @('claude-fable-5', 'Claude Fable 5', 3.1, 1000000), @('claude-mythos-5-2', 'Claude Mythos 5.2', 3.1, 1000000),
+        @('claude-opus-5-5', 'Claude Opus 5.5', 3.1, 1000000), @('claude-opus-5', 'Claude Opus 5', 3.1, 1000000),
+        @('claude-opus-4-8', 'Claude Opus 4.8', 3.1, 1000000), @('claude-opus-4-7', 'Claude Opus 4.7', 3.1, 1000000),
+        @('claude-opus-4-6', 'Claude Opus 4.6', 4.0, 1000000),
+        @('claude-sonnet-5-5', 'Claude Sonnet 5.5', 3.1, 1000000), @('claude-sonnet-5', 'Claude Sonnet 5', 3.1, 1000000),
+        @('claude-sonnet-4-6', 'Claude Sonnet 4.6', 4.0, 1000000),
+        @('claude-haiku-5-5', 'Claude Haiku 5.5', 3.1, 1000000), @('claude-haiku-4-5', 'Claude Haiku 4.5', 4.0, 200000))) {
+    $Models[$m[0]] = [ordered]@{ id = $m[0]; name = $m[1]; charsPerToken = $m[2]; context = $m[3] }
+}
 
 function New-StarterConfig([string]$RepoRoot, [string]$ConfigName, [string]$Path) {
     $repo = (Resolve-Path $RepoRoot).Path
@@ -127,6 +150,7 @@ function New-StarterConfig([string]$RepoRoot, [string]$ConfigName, [string]$Path
     $cfgOut = [ordered]@{
         name                 = $ConfigName
         root                 = $repo.Replace('\', '/')
+        model                = $DefaultModel
         _notes               = $notes
         include              = @($include)
         exclude              = @('/Migrations/', '\.Designer\.cs$', '\.g\.cs$')
@@ -161,6 +185,20 @@ $configPath = (Resolve-Path $Config).Path
 $cfg = Get-Content $configPath -Raw | ConvertFrom-Json
 $root = [IO.Path]::GetFullPath($cfg.root, (Split-Path $configPath))
 
+# --- tokens: which model they are estimated for ---
+$modelId = if ($Model) { $Model } else { $cfg.model }
+$tokens = [ordered]@{ model = $null; modelName = $null; context = $null; charsPerToken = 4.0 }
+if ($modelId) {
+    if (-not $Models.Contains($modelId)) {
+        throw "Unknown model '$modelId'. Known models: $($Models.Keys -join ', '). Or leave out the model and set charsPerToken in the config."
+    }
+    $mi = $Models[$modelId]
+    $tokens.model = $mi.id; $tokens.modelName = $mi.name; $tokens.context = $mi.context; $tokens.charsPerToken = $mi.charsPerToken
+}
+if ($cfg.charsPerToken) { $tokens.charsPerToken = [double]$cfg.charsPerToken }
+$cpt = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:0.##}', $tokens.charsPerToken)
+$tokens.note = if ($tokens.model) { "estimated for $($tokens.modelName) at $cpt characters per token" } else { "estimated at $cpt characters per token" }
+
 # --- analysis (C#, compiled with the Roslyn that ships with PowerShell 7) ---
 if (-not ('Footprint.Analyzer' -as [type])) {
     $psDir = Split-Path ([psobject].Assembly.Location)
@@ -171,7 +209,7 @@ if (-not ('Footprint.Analyzer' -as [type])) {
 }
 
 $sw = [Diagnostics.Stopwatch]::StartNew()
-$graphJson = [Footprint.Analyzer]::Run($configPath)
+$graphJson = [Footprint.Analyzer]::Run($configPath, $tokens.charsPerToken)
 $graph = $graphJson | ConvertFrom-Json -Depth 64
 Write-Host "Analysed $($graph.totals.files) files in $([int]$sw.Elapsed.TotalSeconds)s"
 
@@ -270,6 +308,9 @@ $meta = [ordered]@{
     commit      = $commit
     commitDate  = $commitDate
     generatedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm')
+    version     = $FootprintVersion
+    url         = $FootprintUrl
+    tokens      = $tokens
     config      = Split-Path $configPath -Leaf
     git         = $gitStats
     changes     = $changes
@@ -277,7 +318,7 @@ $meta = [ordered]@{
 $metaJson = $meta | ConvertTo-Json -Depth 10 -Compress
 
 . (Join-Path $PSScriptRoot 'src/findings.ps1')
-$findings = Get-Findings $graph $gitStats $changes $cfg
+$findings = Get-Findings $graph $gitStats $changes $cfg $tokens
 $findingsJson = ConvertTo-Json @($findings) -Depth 10 -Compress
 $data = '{"meta":' + $metaJson + ',"findings":' + $findingsJson + ',"graph":' + $graphJson + '}'
 [IO.File]::WriteAllText((Join-Path $OutDir 'graph.json'), $data)
@@ -298,15 +339,15 @@ function Add([string]$s = '') { [void]$sb.AppendLine($s) }
 $t = $graph.totals
 Add "# Footprint: $($cfg.name)"
 Add
-Add "Commit ``$commit`` ($commitDate), generated $($meta.generatedAt) from ``$($meta.config)``."
-Add "Syntax-only analysis of constructor dependencies and calls; tokens are characters / 4."
+Add "Commit ``$commit`` ($commitDate), generated $($meta.generatedAt) by [Footprint $FootprintVersion]($FootprintUrl) from ``$($meta.config)``."
+Add "Syntax-only analysis of constructor dependencies and calls; tokens are $($tokens.note)."
 Add
 Add '## Findings'
 Add
 foreach ($f in $findings) {
     Add "### $($f.title)"
     Add
-    Add $f.text
+    Add ($f.text -replace "`n", ' ')
     Add
     if ($f.why) { Add "*Why it matters:* $($f.why)"; Add }
     if ($f.rows.Count) {
@@ -381,7 +422,7 @@ foreach ($r in $ids) {
 Add
 
 if ($gitStats) {
-    Add "## Co-change since $($gitStats.since)"
+    Add "## Merged changes since $($gitStats.since)"
     Add
     Add "$($gitStats.changes) merged changes. Production excludes paths matching ``$($cfg.git.testPathPattern)``."
     Add

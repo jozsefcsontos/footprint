@@ -8,19 +8,29 @@
 #   why      why it matters
 #   columns  optional evidence table: column headers
 #   rows     optional evidence table: @{ cells = @(...); link = @{ tab = 'entries' | 'classes'; id = ... } }
+#   figure   optional, for the viewer: @{ kind = 'nest' | 'bars'; caption; max; items = @(Bar ...) }
+#            nest: one bar per measure, drawn inside each other to scale; bars: one bar per item, on one baseline
 
 $script:Inv = [Globalization.CultureInfo]::InvariantCulture
 function N($n) { [string]::Format($script:Inv, '{0:N0}', [double]$n) }
 function Lines($n) { "$(N $n) lines" }
+function Tokens($n) { "$(N $n) tokens" }
 function Pct($part, $whole) { if ($whole) { [int][Math]::Round(100.0 * $part / $whole) } else { 0 } }
 function Times([double]$ratio) {
     if ($ratio -ge 3) { "$([int][Math]::Round($ratio))×" } else { [string]::Format($script:Inv, '{0:0.0}×', $ratio) }
+}
+function Bar([string]$name, [double]$value, [string]$text, [string]$note = '', $link = $null, [string]$title = '') {
+    $b = [ordered]@{ name = $name; value = $value; text = $text; note = $note }
+    if ($link) { $b.link = $link }
+    if ($title) { $b.title = $title }
+    $b
 }
 function New-Finding([string]$id, [string]$title, [string]$text, [string]$why) {
     [ordered]@{ id = $id; title = $title; text = $text; why = $why; columns = @(); rows = @() }
 }
 
-function Get-Findings($graph, $gitStats, $changes, $cfg) {
+# $tokens: model, modelName, context (window, in tokens), charsPerToken and note, as footprint.ps1 resolved them
+function Get-Findings($graph, $gitStats, $changes, $cfg, $tokens) {
     $findings = [Collections.Generic.List[object]]::new()
     $entries = @($graph.entries)
     $t = $graph.totals
@@ -45,6 +55,38 @@ function Get-Findings($graph, $gitStats, $changes, $cfg) {
             @{ cells = @('Opened: the files you read to follow it', (Lines $bL.median), (Lines $bL.p90), (Lines $bL.max)) },
             @{ cells = @('Reachable: everything wired in through its dependencies', (Lines $cL.median), (Lines $cL.p90), (Lines $cL.max)) }
         )
+        $f.figure = [ordered]@{ kind = 'nest'; caption = 'A typical entry point, in lines of code'; items = @(
+                (Bar 'Reachable' $cL.median (Lines $cL.median) 'everything wired in through its dependencies'),
+                (Bar 'Opened' $bL.median (Lines $bL.median) "the $(N $bF.median) files you read to follow it"),
+                (Bar 'Needed' $aL.median (Lines $aL.median) 'the code it runs')) }
+        $findings.Add($f)
+
+        # --- agents: what an AI coding agent loads to change one feature (Opened, in tokens) ---
+        $aT = Get-Stats ($entries | ForEach-Object { $_.a.tokens })
+        $bT = Get-Stats ($entries | ForEach-Object { $_.b.tokens })
+        $cT = Get-Stats ($entries | ForEach-Object { $_.c.tokens })
+        $who = if ($tokens.modelName) { "an AI agent such as $($tokens.modelName)" } else { 'an AI coding agent' }
+        $over = @($entries | Where-Object { $_.b.tokens -gt 100000 }).Count
+        $text = "That is what the files on its call path weigh; the code the feature runs is only about $(Tokens $aT.median) of it. "
+        if ($over) { $text += "$(N $over) of $(N $entries.Count) entry points load more than 100,000 tokens before the agent has written anything. " }
+        $top = @($entries | Sort-Object { $_.b.tokens } -Descending | Select-Object -First 5)
+        if ($tokens.context) {
+            $text += "The largest, $($top[0].id), takes $(Pct $top[0].b.tokens $tokens.context)% of the model's $(if ($tokens.context -ge 1000000) { "$($tokens.context / 1000000)M" } else { "$($tokens.context / 1000)K" })-token context window. "
+        }
+        $text += "Tokens are $($tokens.note)."
+        $f = New-Finding 'agents' `
+            "To change a typical feature, $who loads about $(Tokens $bT.median) of code; for 1 in 10 features, $(N $bT.p90) or more." `
+            $text `
+            ("An agent pays for every token it loads, in time and money, and code the change does not need crowds out what it does: " +
+             "the more it has to hold, the easier it is to miss something. Splitting large classes cuts this as much as it cuts reading for people.")
+        $f.columns = @('Per entry point', 'Typical', 'Worst 10%', 'Largest')
+        $f.rows = @(
+            @{ cells = @('Needed: the code the feature runs', (Tokens $aT.median), (Tokens $aT.p90), (Tokens $aT.max)) },
+            @{ cells = @('Opened: what an agent loads to follow it', (Tokens $bT.median), (Tokens $bT.p90), (Tokens $bT.max)) },
+            @{ cells = @('Reachable: everything an agent could follow', (Tokens $cT.median), (Tokens $cT.p90), (Tokens $cT.max)) }
+        )
+        $f.figure = [ordered]@{ kind = 'bars'; caption = 'Tokens an agent loads to follow each entry point'; items = @($top | ForEach-Object {
+                    Bar $_.id $_.b.tokens (Tokens $_.b.tokens) "$(Tokens $_.a.tokens) of it needed" @{ tab = 'entries'; id = $_.id } }) }
         $findings.Add($f)
     }
 
@@ -65,6 +107,14 @@ function Get-Findings($graph, $gitStats, $changes, $cfg) {
         $f.rows = @($changes | Sort-Object { $_.$countKey }, { $_.fileCount } -Descending | Select-Object -First 5 | ForEach-Object {
                 @{ cells = @($_.subject, $_.date, (N $_.$countKey), (N $(if ($prod) { $_.prodFileCount } else { $_.fileCount }))) }
             })
+        # how many changes touched 1, 2, 3 ... projects; the long tail folds into "10 or more"
+        $byCount = @{}
+        foreach ($c in $changes) { $k = [Math]::Min(10, [int]$c.$countKey); $byCount[$k] = 1 + [int]$byCount[$k] }
+        $f.figure = [ordered]@{ kind = 'bars'; caption = 'Merged changes by the number of projects they touched'; items = @(
+                foreach ($k in ($byCount.Keys | Sort-Object)) {
+                    $label = if ($k -ge 10) { '10 or more' } elseif ($k -eq 0) { if ($prod) { 'tests or other files only' } else { 'no project' } } else { "$k project$(if ($k -ne 1) { 's' })" }
+                    Bar $label $byCount[$k] "$(N $byCount[$k]) change$(if ($byCount[$k] -ne 1) { 's' })"
+                }) }
         $findings.Add($f)
     }
 
@@ -79,6 +129,8 @@ function Get-Findings($graph, $gitStats, $changes, $cfg) {
             'These are where changes are slowest and riskiest, and the first candidates to split.'
         $f.columns = @('Entry point', 'Opened', 'Classes', 'Modules')
         $f.rows = @($top | ForEach-Object { @{ cells = @($_.id, (Lines $_.b.lines), (N $_.classes), (N $_.modules.Count)); link = @{ tab = 'entries'; id = $_.id } } })
+        $f.figure = [ordered]@{ kind = 'bars'; caption = 'Lines opened to follow each entry point'; items = @($top | ForEach-Object {
+                    Bar $_.id $_.b.lines (Lines $_.b.lines) "$(N $_.classes) classes in $(N $_.modules.Count) module$(if ($_.modules.Count -ne 1) { 's' })" @{ tab = 'entries'; id = $_.id } }) }
         $findings.Add($f)
 
         # --- leverage: the files that many entry points open ---
@@ -97,13 +149,20 @@ function Get-Findings($graph, $gitStats, $changes, $cfg) {
                 'This is where refactoring pays off most: one change to the code, many features easier to change.'
             $f.columns = @('File', 'Read for', 'Size', 'Read in total')
             $f.rows = @($lev | ForEach-Object { @{ cells = @($_.file, "$(N $_.by) entry points", (Lines $_.lines), (Lines $_.total)) } })
+            # a file name that appears twice gets its project, the project of the nearest .csproj
+            $leafCount = @{}; foreach ($x in $lev) { $leafCount[(Split-Path $x.file -Leaf)]++ }
+            $f.figure = [ordered]@{ kind = 'bars'; caption = 'Lines read in total: the size of the file times the entry points that read it'; items = @($lev | ForEach-Object {
+                        $leaf = Split-Path $_.file -Leaf
+                        $label = if ($leafCount[$leaf] -gt 1) { "$leaf in $($sizes.($_.file).project)" } else { $leaf }
+                        Bar $label $_.total (Lines $_.total) "read for $(N $_.by) entry points, $(Lines $_.lines) each" $null $_.file }) }
             $findings.Add($f)
         }
 
         # --- reach: how much of the codebase an entry point is wired to, and the classes it flows through ---
         $codeLines = [Math]::Max(1, $t.lines)
         $hubs = @($graph.types | Where-Object { -not $_.isEntryPoint -and $_.reachEntries -ge 2 } |
-            Sort-Object { $_.reachEntries * $_.reach.lines }, name -Descending | Select-Object -First 5)
+            Sort-Object { $_.reachEntries * $_.reach.lines }, name -Descending | Select-Object -First 5 |
+            Sort-Object reachEntries, name -Descending)
         $f = New-Finding 'reach' `
             "1 in 10 entry points is wired to $(Pct $cL.p90 $codeLines)% or more of the codebase." `
             ("Through the dependencies injected into their constructors, those entry points can reach $(Lines $cL.p90) or more, " +
@@ -113,6 +172,8 @@ function Get-Findings($graph, $gitStats, $changes, $cfg) {
         if ($hubs.Count) {
             $f.columns = @('Shared class', 'Reached from', 'Pulls in', 'Depends on')
             $f.rows = @($hubs | ForEach-Object { @{ cells = @($_.name, "$(N $_.reachEntries) entry points", (Lines $_.reach.lines), "$(N $_.fanOut) classes"); link = @{ tab = 'classes'; id = $_.id } } })
+            $f.figure = [ordered]@{ kind = 'bars'; caption = "Entry points, of $(N $entries.Count), that reach each shared class"; max = $entries.Count; items = @($hubs | ForEach-Object {
+                        Bar $_.name $_.reachEntries "$(N $_.reachEntries) of $(N $entries.Count)" "pulls in $(Lines $_.reach.lines), depends on $(N $_.fanOut) classes" @{ tab = 'classes'; id = $_.id } }) }
         }
         $findings.Add($f)
     }
@@ -134,18 +195,23 @@ function Get-Findings($graph, $gitStats, $changes, $cfg) {
             $text `
             'The module view is the basis for planning a modular monolith or team ownership: fewer crossings mean parts that can change independently.'
         $f.columns = @('From', 'To', 'Dependencies')
-        $f.rows = @($flows | Sort-Object n, from -Descending | Select-Object -First 5 | ForEach-Object { @{ cells = @(($name[$_.from] ?? $_.from), ($name[$_.to] ?? $_.to), (N $_.n)) } })
+        $topFlows = @($flows | Sort-Object n, from -Descending | Select-Object -First 5)
+        $f.rows = @($topFlows | ForEach-Object { @{ cells = @(($name[$_.from] ?? $_.from), ($name[$_.to] ?? $_.to), (N $_.n)) } })
+        if ($topFlows.Count) {
+            $f.figure = [ordered]@{ kind = 'bars'; caption = 'The largest flows of dependencies between modules'; items = @($topFlows | ForEach-Object {
+                        Bar "$($name[$_.from] ?? $_.from) → $($name[$_.to] ?? $_.to)" $_.n "$(N $_.n) dependencies" }) }
+        }
         $f.byProject = $byProject
         $findings.Add($f)
     }
 
     # --- how far to trust the numbers ---
-    $notes = @('The analysis reads the source code without building it.',
-        'It does not follow calls through events, delegates, reflection or chained calls such as a.B.C(), so the numbers are a lower bound.',
-        'They are best used to compare snapshots of the same codebase over time.')
-    if ($t.ambiguousNames) { $notes += "$(N $t.ambiguousNames) type name(s) matched more than one class and were counted for each (listed under Ambiguous names in report.md)." }
-    if ($t.unassigned) { $notes += "$(N $t.unassigned) class(es) match no module rule and show as Unassigned." }
-    $findings.Add((New-Finding 'trust' 'How far to trust these numbers' ($notes -join ' ') ''))
+    # one short sentence per line: the limits of the analysis, then anything particular to this codebase
+    $notes = @('Read from the source without building it. Calls through events, reflection and chains like a.B.C() are not followed, so the numbers are a lower bound: compare snapshots over time.',
+        "Tokens are $($tokens.note), without a tokenizer: close enough to compare, not an exact count.")
+    if ($t.ambiguousNames) { $notes += "$(N $t.ambiguousNames) type name$(if ($t.ambiguousNames -ne 1) { 's' }) matched more than one class and counted for each; report.md lists them." }
+    if ($t.unassigned) { $notes += "$(N $t.unassigned) class$(if ($t.unassigned -ne 1) { 'es' }) match no module rule and show as Unassigned." }
+    $findings.Add((New-Finding 'trust' 'How far to trust these numbers' ($notes -join "`n") ''))
 
     , $findings
 }

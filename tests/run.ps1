@@ -80,6 +80,22 @@ try {
     $g = $data.graph
     $meta = $data.meta
     foreach ($f in 'index.html', 'report.md', 'config.json') { Check "$f written" (Test-Path (Join-Path $out $f)) $true }
+    $version = [regex]::Match((Get-Content (Join-Path $repo 'footprint.ps1') -Raw), "\`$FootprintVersion = '([^']+)'").Groups[1].Value
+    Check 'version in graph.json' $meta.version $version
+    Check 'version in report.md, linked to the project' ((Get-Content (Join-Path $out 'report.md') -Raw).Contains("by [Footprint $version](https://github.com/jozsefcsontos/footprint)")) $true
+    Check 'project link in graph.json' $meta.url 'https://github.com/jozsefcsontos/footprint'
+
+    # a named model: about 3.1 characters per token, and its context window; an unknown model stops the run
+    $outModel = Join-Path $work 'out-model'
+    $log = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $work 'shop.json') -OutDir $outModel -Model claude-opus-5-5 2>&1
+    if ($LASTEXITCODE) { throw "footprint.ps1 -Model failed:`n$($log -join "`n")" }
+    $withModel = Get-Content (Join-Path $outModel 'graph.json') -Raw | ConvertFrom-Json -Depth 64
+    Check 'tokens: model from -Model' "$($withModel.meta.tokens.model)|$($withModel.meta.tokens.charsPerToken)|$($withModel.meta.tokens.context)" 'claude-opus-5-5|3.1|1000000'
+    Check 'tokens: the model counts more tokens' ($withModel.graph.totals.tokens -gt $data.graph.totals.tokens) $true
+    Check 'tokens: agents finding names the model' ($withModel.findings[1].title -match 'such as Claude Opus 5\.5') $true
+    $null = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $work 'shop.json') -OutDir (Join-Path $work 'out-bad') -Model gpt-x 2>&1
+    Check 'tokens: an unknown model stops the run' ($LASTEXITCODE -ne 0) $true
+    Check 'report.md calls them merged changes' ((Get-Content (Join-Path $out 'report.md') -Raw).Contains('## Merged changes since')) $true
     Check 'config.json is the config used' (Get-Content (Join-Path $out 'config.json') -Raw) (Get-Content (Join-Path $work 'shop.json') -Raw)
 
     # --- totals ---
@@ -245,9 +261,13 @@ try {
     $fs = @($data.findings)
     $finding = @{}
     foreach ($f in $fs) { $finding[$f.id] = $f }
-    Check 'findings, in order' ($fs.id) 'reading', 'cochange', 'hotspots', 'leverage', 'reach', 'modules', 'trust'
+    Check 'findings, in order' ($fs.id) 'reading', 'agents', 'cochange', 'hotspots', 'leverage', 'reach', 'modules', 'trust'
     Check 'reading: title' ($finding.reading.title -match '^To change one feature, a developer reads about [\d.]+× more code than the feature uses\.$') $true
     Check 'reading: rows' $finding.reading.rows.Count 3
+    Check 'agents: second finding' $data.findings[1].id 'agents'
+    Check 'agents: title' ($finding.agents.title -match '^To change a typical feature, an AI coding agent loads about [\d,]+ tokens of code; for 1 in 10 features, [\d,]+ or more\.$') $true
+    Check 'agents: largest first, linked' "$($finding.agents.figure.items[0].name) $($finding.agents.figure.items[0].link.tab)" 'OrdersController.Post entries'
+    Check 'tokens: no model means 4 characters per token' "$($meta.tokens.model)|$($meta.tokens.charsPerToken)|$($meta.tokens.note)" '|4|estimated at 4 characters per token'
     Check 'cochange: title' $finding.cochange.title 'A typical change touches 2 projects; 1 in 10 touches 2 or more.'
     Check 'cochange: widest change first' $finding.cochange.rows[0].cells[0] 'Merge pull request #1 from dev/feature1'
     Check 'hotspots: most expensive first' $finding.hotspots.rows[0].cells[0] 'OrdersController.Post'
@@ -260,6 +280,10 @@ try {
     Check 'modules: not one module per project' $finding.modules.byProject $false
     Check 'modules: largest flow first' ($finding.modules.rows[0].cells -join ' ') 'Ordering Shared 2'
     Check 'trust: nothing ambiguous or unassigned' ($finding.trust.text -match 'matched more than one|no module rule') $false
+    Check 'reading: figure draws the three measures inside each other' "$($finding.reading.figure.kind): $($finding.reading.figure.items.name -join ', ')" 'nest: Reachable, Opened, Needed'
+    Check 'cochange: figure counts changes by projects touched' (@($finding.cochange.figure.items | ForEach-Object { "$($_.name)=$($_.value)" }) -join ', ') '1 project=1, 2 projects=1'
+    Check 'leverage: figure names the file' $finding.leverage.figure.items[0].name 'OrdersController.cs'
+    Check 'reach: figure is a meter against all entry points' $finding.reach.figure.max 6
     Check 'report.md has the findings' ((Get-Content (Join-Path $out 'report.md') -Raw).Contains("### $($finding.leverage.title)")) $true
 
     # --- co-change ---
