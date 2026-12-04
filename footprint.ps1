@@ -11,33 +11,42 @@
       index.html  - a local viewer (open it from disk; no server, nothing leaves the machine)
 
     Context cost per entry point (controller action, job, endpoint, ...):
-      A  needed    - the methods reached by following calls, plus the DTO/entity/enum types they use
-      B  on path   - whole files of every class on the call path, interfaces crossed and types used
-      C  closure   - whole files of everything reachable through constructor dependencies
+      Needed    - the methods reached by following calls, plus the DTO/entity/enum types they use
+      Opened    - whole files of every class on the call path, interfaces crossed and types used
+      Reachable - whole files of injected services and interfaces reachable through constructor dependencies
     Tokens are estimated offline from characters: about 3.1 characters per token for current Claude models
-    (set "model" in the config, or -Model), 4 when no model is named, or "charsPerToken" to set it yourself.
+    (set "model" in the config, or -Model), 4 for earlier Claude, OpenAI and Gemini models or when no model is
+    named, or "charsPerToken" to set it yourself. Pass -ListModels to see the built-in models.
 
-    With -Init, writes a starter config for a codebase instead: one module per project (a .PublicApi,
-    .Contracts or .Abstractions project joins its module), test/host/build/WebAssembly projects left out,
-    entry points and the git merge convention detected. Review the module rules before trusting the numbers.
+    With -Repo, writes a starter config if none exists, runs the analysis, and optionally opens the viewer (-Open).
+    With -Init, writes a starter config without running the analysis.
+    With -Compare, compares two snapshots (folders or graph.json files) and prints a Markdown diff (and writes an
+    interactive HTML comparison viewer when -OutDir is given).
 
 .EXAMPLE
-    pwsh ./footprint.ps1 -Init C:/repos/my-app -Config ./out/my-app/my-app.json
+    pwsh ./footprint.ps1 -Repo C:/repos/my-app -Open
     pwsh ./footprint.ps1 -Config ./out/my-app/my-app.json
+    pwsh ./footprint.ps1 -Compare examples/layered/report examples/slices/report
 #>
+[CmdletBinding(PositionalBinding = $false)]
 param(
-    [Parameter(Mandatory)][string]$Config,
+    [string]$Config,
+    [string]$Repo,
     [string]$OutDir,
     [string]$Init,
     [string]$Name,
     [string]$Model,
-    [switch]$Force
+    [string[]]$Compare,
+    [switch]$Open,
+    [switch]$ListModels,
+    [switch]$Force,
+    [Parameter(Position = 0, ValueFromRemainingArguments)][string[]]$ArgsRest
 )
 
 $ErrorActionPreference = 'Stop'
 
 # shown in the viewer and report.md, and written to graph.json; keep it in step with CHANGELOG.md
-$FootprintVersion = '0.3.0'
+$FootprintVersion = '0.4.0'
 $FootprintUrl = 'https://github.com/jozsefcsontos/footprint'
 
 # Token estimates per model, offline. Claude models from Opus 4.7, Sonnet 5 and Haiku 5.5 on use a tokenizer that
@@ -53,8 +62,165 @@ foreach ($m in @(
         @('claude-opus-4-6', 'Claude Opus 4.6', 4.0, 1000000),
         @('claude-sonnet-5-5', 'Claude Sonnet 5.5', 3.1, 1000000), @('claude-sonnet-5', 'Claude Sonnet 5', 3.1, 1000000),
         @('claude-sonnet-4-6', 'Claude Sonnet 4.6', 4.0, 1000000),
-        @('claude-haiku-5-5', 'Claude Haiku 5.5', 3.1, 1000000), @('claude-haiku-4-5', 'Claude Haiku 4.5', 4.0, 200000))) {
+        @('claude-haiku-5-5', 'Claude Haiku 5.5', 3.1, 1000000), @('claude-haiku-4-5', 'Claude Haiku 4.5', 4.0, 200000),
+        @('gpt-5', 'GPT-5', 4.0, 400000), @('gpt-4.1', 'GPT-4.1', 4.0, 1000000), @('o3', 'OpenAI o3', 4.0, 200000),
+        @('gemini-2.5-pro', 'Gemini 2.5 Pro', 4.0, 1000000), @('gemini-2.5-flash', 'Gemini 2.5 Flash', 4.0, 1000000))) {
     $Models[$m[0]] = [ordered]@{ id = $m[0]; name = $m[1]; charsPerToken = $m[2]; context = $m[3] }
+}
+
+function Open-Viewer([string]$HtmlPath) {
+    if ($IsWindows) { Invoke-Item $HtmlPath }
+    elseif ($IsMacOS) { & open $HtmlPath }
+    else { & xdg-open $HtmlPath }
+}
+
+function Get-Stats([double[]]$values) {
+    if (-not $values -or $values.Count -eq 0) { return $null }
+    $s = $values | Sort-Object
+    $pick = { param($q) $s[[Math]::Min($s.Count - 1, [int][Math]::Floor($q * ($s.Count - 1) + 0.5))] }
+    [ordered]@{ count = $s.Count; median = & $pick 0.5; p90 = & $pick 0.9; max = $s[-1] }
+}
+
+if ($ListModels) {
+    $Models.Values | ForEach-Object {
+        $win = if ($_.context -ge 1000000) { "$([int]($_.context / 1000000))M" } else { "$([int]($_.context / 1000))K" }
+        [pscustomobject]@{ Id = $_.id; Model = $_.name; CharsPerToken = $_.charsPerToken; ContextWindow = $win }
+    } | Format-Table -AutoSize
+    return
+}
+
+function Resolve-GraphPath([string]$p) {
+    $full = (Resolve-Path $p).Path
+    if (Test-Path $full -PathType Container) { $full = Join-Path $full 'graph.json' }
+    if (-not (Test-Path $full -PathType Leaf)) { throw "Snapshot file not found: $full" }
+    $full
+}
+
+function Compare-Snapshots([string]$BeforePath, [string]$AfterPath, [string]$TargetDir, [switch]$OpenHtml) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $fn = { param($v) [string]::Format($inv, '{0:N0}', [double]$v) }
+    $delta = {
+        param([double]$a, [double]$b, [string]$unit = '')
+        $d = $b - $a
+        if ($d -eq 0) { return '0' }
+        $sign = if ($d -gt 0) { '+' } else { '' }
+        $u = if ($unit) { " $unit" } else { '' }
+        $pct = if ($a -gt 0) { " ($(if ($d -gt 0) { '+' } else { '' })$([int][Math]::Round(100.0 * $d / $a))%)" } else { '' }
+        "$sign$(& $fn $d)$u$pct"
+    }
+
+    $beforeFile = Resolve-GraphPath $BeforePath
+    $afterFile = Resolve-GraphPath $AfterPath
+    $beforeRaw = [IO.File]::ReadAllText($beforeFile)
+    $afterRaw = [IO.File]::ReadAllText($afterFile)
+    $B = $beforeRaw | ConvertFrom-Json -Depth 64
+    $A = $afterRaw | ConvertFrom-Json -Depth 64
+
+    $bLabel = if ($B.meta.name) { $B.meta.name } else { Split-Path (Split-Path $beforeFile) -Leaf }
+    $aLabel = if ($A.meta.name) { $A.meta.name } else { Split-Path (Split-Path $afterFile) -Leaf }
+    if ($bLabel -eq $aLabel) {
+        $bLabel = "$bLabel ($($B.meta.commit), $($B.meta.generatedAt))"
+        $aLabel = "$aLabel ($($A.meta.commit), $($A.meta.generatedAt))"
+    }
+
+    $bE = @($B.graph.entries); $aE = @($A.graph.entries)
+    $sb = [Text.StringBuilder]::new()
+    $add = { param([string]$s = '') [void]$sb.AppendLine($s) }
+
+    & $add "# Footprint comparison: $bLabel vs. $aLabel"
+    & $add
+    & $add "- **Before:** $bLabel (commit ``$($B.meta.commit)``)"
+    & $add "- **After:** $aLabel (commit ``$($A.meta.commit)``)"
+    & $add
+    & $add "| Measure | $bLabel | $aLabel | Change |"
+    & $add "|---|---:|---:|---:|"
+    & $add "| Files | $(& $fn $B.graph.totals.files) | $(& $fn $A.graph.totals.files) | $(& $delta $B.graph.totals.files $A.graph.totals.files) |"
+    & $add "| Lines of C# | $(& $fn $B.graph.totals.lines) | $(& $fn $A.graph.totals.lines) | $(& $delta $B.graph.totals.lines $A.graph.totals.lines) |"
+    & $add "| Entry points | $(& $fn $B.graph.totals.entryPoints) | $(& $fn $A.graph.totals.entryPoints) | $(& $delta $B.graph.totals.entryPoints $A.graph.totals.entryPoints) |"
+
+    if ($bE.Count -gt 0 -and $aE.Count -gt 0) {
+        $bA = Get-Stats ($bE | ForEach-Object { $_.a.lines }); $aA = Get-Stats ($aE | ForEach-Object { $_.a.lines })
+        $bB = Get-Stats ($bE | ForEach-Object { $_.b.lines }); $aB = Get-Stats ($aE | ForEach-Object { $_.b.lines })
+        $bF = Get-Stats ($bE | ForEach-Object { $_.b.files.Count }); $aF = Get-Stats ($aE | ForEach-Object { $_.b.files.Count })
+        $bC = Get-Stats ($bE | ForEach-Object { $_.c.lines }); $aC = Get-Stats ($aE | ForEach-Object { $_.c.lines })
+        $bT = Get-Stats ($bE | ForEach-Object { $_.b.tokens }); $aT = Get-Stats ($aE | ForEach-Object { $_.b.tokens })
+        $bD = Get-Stats ($bE | ForEach-Object { $_.depth }); $aD = Get-Stats ($aE | ForEach-Object { $_.depth })
+        $bM = Get-Stats ($bE | ForEach-Object { $_.modules.Count }); $aM = Get-Stats ($aE | ForEach-Object { $_.modules.Count })
+        & $add "| Needed (typical lines) | $(& $fn $bA.median) | $(& $fn $aA.median) | $(& $delta $bA.median $aA.median) |"
+        & $add "| Opened (typical lines) | $(& $fn $bB.median) | $(& $fn $aB.median) | $(& $delta $bB.median $aB.median) |"
+        & $add "| Opened (worst 10% lines) | $(& $fn $bB.p90) | $(& $fn $aB.p90) | $(& $delta $bB.p90 $aB.p90) |"
+        & $add "| Opened (typical files) | $(& $fn $bF.median) | $(& $fn $aF.median) | $(& $delta $bF.median $aF.median) |"
+        & $add "| Reachable (typical lines) | $(& $fn $bC.median) | $(& $fn $aC.median) | $(& $delta $bC.median $aC.median) |"
+        & $add "| AI agent tokens (typical) | $(& $fn $bT.median) | $(& $fn $aT.median) | $(& $delta $bT.median $aT.median) |"
+        & $add "| AI agent tokens (worst 10%) | $(& $fn $bT.p90) | $(& $fn $aT.p90) | $(& $delta $bT.p90 $aT.p90) |"
+        & $add "| Call depth (typical) | $(& $fn $bD.median) | $(& $fn $aD.median) | $(& $delta $bD.median $aD.median) |"
+        & $add "| Modules per entry point (typical) | $(& $fn $bM.median) | $(& $fn $aM.median) | $(& $delta $bM.median $aM.median) |"
+    }
+    & $add "| Cross-module dependencies | $(& $fn $B.graph.totals.crossModuleEdges) | $(& $fn $A.graph.totals.crossModuleEdges) | $(& $delta $B.graph.totals.crossModuleEdges $A.graph.totals.crossModuleEdges) |"
+
+    if ($B.meta.git -and $A.meta.git) {
+        & $add "| Merged changes: projects (typical) | $(& $fn $B.meta.git.prodProjects.median) | $(& $fn $A.meta.git.prodProjects.median) | $(& $delta $B.meta.git.prodProjects.median $A.meta.git.prodProjects.median) |"
+        & $add "| Merged changes: files (typical) | $(& $fn $B.meta.git.prodFiles.median) | $(& $fn $A.meta.git.prodFiles.median) | $(& $delta $B.meta.git.prodFiles.median $A.meta.git.prodFiles.median) |"
+    }
+    & $add
+
+    $bMap = @{}; foreach ($e in $bE) { $bMap[$e.id] = $e }
+    $aMap = @{}; foreach ($e in $aE) { $aMap[$e.id] = $e }
+    $matched = @($aE | Where-Object { $bMap.ContainsKey($_.id) } | ForEach-Object {
+            $old = $bMap[$_.id]
+            [pscustomobject]@{
+                id = $_.id; before = $old.b.lines; after = $_.b.lines; diff = $_.b.lines - $old.b.lines
+                beforeTok = $old.b.tokens; afterTok = $_.b.tokens
+            }
+        })
+    $added = @($aE | Where-Object { -not $bMap.ContainsKey($_.id) }).Count
+    $removed = @($bE | Where-Object { -not $aMap.ContainsKey($_.id) }).Count
+
+    if ($matched.Count -eq 0) {
+        & $add "Entry points have different names in the two snapshots, so only summary numbers are compared."
+    } else {
+        $changed = @($matched | Where-Object { $_.diff -ne 0 } | Sort-Object { [Math]::Abs($_.diff) } -Descending | Select-Object -First 15)
+        & $add "## Entry point changes"
+        & $add
+        & $add "$($matched.Count) matched, $added added, $removed removed."
+        & $add
+        if ($changed.Count -eq 0) {
+            & $add "No matched entry point changed in Opened lines."
+        } else {
+            & $add "| Entry point | Before (lines) | After (lines) | Change |"
+            & $add "|---|---:|---:|---:|"
+            foreach ($c in $changed) {
+                & $add "| $($c.id) | $(& $fn $c.before) | $(& $fn $c.after) | $(& $delta $c.before $c.after) |"
+            }
+        }
+    }
+
+    $md = $sb.ToString()
+    if ($TargetDir) {
+        New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
+        [IO.File]::WriteAllText((Join-Path $TargetDir 'compare.md'), $md)
+        $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'src/viewer.html'))
+        $safeAfter = $afterRaw.Replace('</', '<\/')
+        $safeBefore = $beforeRaw.Replace('</', '<\/')
+        $html = $template.Replace('/*__DATA__*/null', $safeAfter).Replace('/*__COMPARE__*/null', $safeBefore)
+        $htmlPath = Join-Path $TargetDir 'index.html'
+        [IO.File]::WriteAllText($htmlPath, $html)
+        Write-Host "Wrote comparison to $TargetDir"
+        if ($OpenHtml) { Open-Viewer $htmlPath }
+    }
+    Write-Output $md
+}
+
+if ($Compare) {
+    $cmpArgs = @($Compare) + @($ArgsRest | Where-Object { $_ })
+    if ($cmpArgs.Count -ne 2) { throw 'Pass two snapshots to -Compare, e.g. -Compare before/report after/report.' }
+    Compare-Snapshots $cmpArgs[0] $cmpArgs[1] $OutDir -OpenHtml:$Open
+    return
+}
+
+if (-not $Config -and -not $Repo -and -not $Init -and $ArgsRest.Count -eq 1) {
+    if (Test-Path $ArgsRest[0] -PathType Container) { $Repo = $ArgsRest[0] }
+    else { $Config = $ArgsRest[0] }
 }
 
 function New-StarterConfig([string]$RepoRoot, [string]$ConfigName, [string]$Path) {
@@ -174,11 +340,30 @@ function New-StarterConfig([string]$RepoRoot, [string]$ConfigName, [string]$Path
 }
 
 if ($Init) {
+    $repoResolved = (Resolve-Path $Init).Path
+    $cfgName = if ($Name) { $Name } else { (Split-Path $repoResolved -Leaf).ToLowerInvariant() }
+    if (-not $Config) { $Config = Join-Path $PSScriptRoot "out/$cfgName/$cfgName.json" }
     $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Config)
     if ((Test-Path $target) -and -not $Force) { throw "$target exists; pass -Force to overwrite it." }
     New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
-    New-StarterConfig $Init $Name $target
+    New-StarterConfig $repoResolved $cfgName $target
     return
+}
+
+if ($Repo) {
+    $repoResolved = (Resolve-Path $Repo).Path
+    $cfgName = if ($Name) { $Name } else { (Split-Path $repoResolved -Leaf).ToLowerInvariant() }
+    if (-not $Config) { $Config = Join-Path $PSScriptRoot "out/$cfgName/$cfgName.json" }
+    $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Config)
+    if ((-not (Test-Path $target)) -or $Force) {
+        New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
+        New-StarterConfig $repoResolved $cfgName $target
+    }
+    $Config = $target
+}
+
+if (-not $Config) {
+    throw 'Pass -Repo <folder>, -Config <file>, -Init <folder>, -Compare <before> <after>, or -ListModels.'
 }
 
 $configPath = (Resolve-Path $Config).Path
@@ -190,7 +375,7 @@ $modelId = if ($Model) { $Model } else { $cfg.model }
 $tokens = [ordered]@{ model = $null; modelName = $null; context = $null; charsPerToken = 4.0 }
 if ($modelId) {
     if (-not $Models.Contains($modelId)) {
-        throw "Unknown model '$modelId'. Known models: $($Models.Keys -join ', '). Or leave out the model and set charsPerToken in the config."
+        throw "Unknown model '$modelId'. Pass -ListModels to see built-in models ($($Models.Keys -join ', ')), or leave out the model and set charsPerToken in the config."
     }
     $mi = $Models[$modelId]
     $tokens.model = $mi.id; $tokens.modelName = $mi.name; $tokens.context = $mi.context; $tokens.charsPerToken = $mi.charsPerToken
@@ -212,6 +397,18 @@ $sw = [Diagnostics.Stopwatch]::StartNew()
 $graphJson = [Footprint.Analyzer]::Run($configPath, $tokens.charsPerToken)
 $graph = $graphJson | ConvertFrom-Json -Depth 64
 Write-Host "Analysed $($graph.totals.files) files in $([int]$sw.Elapsed.TotalSeconds)s"
+$entryGroups = @($graph.entries | Group-Object kind | Sort-Object Count -Descending | ForEach-Object { "$($_.Count) $($_.Name)" })
+if ($graph.totals.entryPoints -gt 0) {
+    Write-Host "  Entry points: $($graph.totals.entryPoints) ($($entryGroups -join ', '))"
+    $shallow = @($graph.entries | Where-Object { $_.depth -le 1 }).Count
+    if ($shallow -ge 2 -and (100 * $shallow / $graph.totals.entryPoints) -ge 20) {
+        Write-Host "  Note: $shallow of $($graph.totals.entryPoints) entry points have call depth 1 (no followed calls)."
+    }
+} else {
+    Write-Host '  Entry points: 0 (check "entryPoints" rules in the config)'
+}
+if ($graph.totals.unassigned -gt 0) { Write-Host "  Unassigned classes: $($graph.totals.unassigned) (review Module mapping)" }
+if ($graph.totals.ambiguousNames -gt 0) { Write-Host "  Ambiguous names: $($graph.totals.ambiguousNames) (listed in report.md)" }
 
 # --- git: snapshot identity and co-change per merged change ---
 $isGit = $null -ne (git -C $root rev-parse --git-dir 2>$null)
@@ -271,13 +468,6 @@ if ($isGit -and $cfg.git) {
         $c.prodProjectCount = @($prod | ForEach-Object { Get-ProjectOf $_ } | Sort-Object -Unique).Count
         $c.Remove('files')
     }
-}
-
-function Get-Stats([double[]]$values) {
-    if (-not $values -or $values.Count -eq 0) { return $null }
-    $s = $values | Sort-Object
-    $pick = { param($q) $s[[Math]::Min($s.Count - 1, [int][Math]::Floor($q * ($s.Count - 1) + 0.5))] }
-    [ordered]@{ count = $s.Count; median = & $pick 0.5; p90 = & $pick 0.9; max = $s[-1] }
 }
 
 $gitStats = $null
@@ -375,13 +565,13 @@ $entries = @($graph.entries)
 if ($entries.Count -gt 0) {
     Add '## Context cost per entry point'
     Add
-    Add '*Needed* (A) = the methods the entry point runs, plus the types they use. *Opened* (B) = the whole files on its call path: what you read to follow it. *Reachable* (C) = the whole files reachable through constructor dependencies.'
+    Add '*Needed* = the methods the entry point runs, plus the types they use. *Opened* = the whole files on its call path: what you read to follow it. *Reachable* = the whole files of injected services and interfaces reachable through constructor dependencies (not data types or static helpers).'
     Add
-    Add '| Tokens | Typical (median) | Worst 10% (p90) | Largest |'
+    Add '| Measure (tokens) | Typical (median) | Worst 10% (p90) | Largest |'
     Add '|---|---|---|---|'
     foreach ($k in 'a', 'b', 'c') {
         $st = Get-Stats ($entries | ForEach-Object { $_.$k.tokens })
-        Add "| $(@{ a = 'Needed (A)'; b = 'Opened (B)'; c = 'Reachable (C)' }[$k]) | $($st.median) | $($st.p90) | $($st.max) |"
+        Add "| $(@{ a = 'Needed'; b = 'Opened'; c = 'Reachable' }[$k]) | $($st.median) | $($st.p90) | $($st.max) |"
     }
     $st = Get-Stats ($entries | ForEach-Object depth)
     Add "| Call depth | $($st.median) | $($st.p90) | $($st.max) |"
@@ -409,14 +599,23 @@ Add
 
 Add '## Module dependency matrix'
 Add
-Add 'Rows depend on columns; each cell counts class-to-class dependencies.'
+$sharedIds = @($graph.modules | Where-Object shared | ForEach-Object id)
+$matrixNote = 'Rows depend on columns; each cell counts class-to-class dependencies.'
+if ($sharedIds.Count -gt 0) { $matrixNote += ' Columns marked *(shared)* are shared modules and do not count as module crossings.' }
+Add $matrixNote
 Add
 $ids = @($graph.modules | ForEach-Object id) + 'unassigned'
-Add ('| | ' + (($ids | ForEach-Object { ModName $_ }) -join ' | ') + ' |')
-Add ('|---' * ($ids.Count + 1) + '|')
-foreach ($r in $ids) {
+$matrixIds = @($ids | Where-Object {
+        $id = $_
+        ($null -ne $graph.matrix.$id) -or ($graph.matrix.PSObject.Properties | Where-Object { $null -ne $_.Value.$id }).Count -gt 0
+    })
+if ($matrixIds.Count -eq 0) { $matrixIds = @($graph.modules | ForEach-Object id) }
+$colHdr = { param($id) if ($id -in $sharedIds) { "$(ModName $id) *(shared)*" } else { ModName $id } }
+Add ('| | ' + (($matrixIds | ForEach-Object { & $colHdr $_ }) -join ' | ') + ' |')
+Add ('|---' * ($matrixIds.Count + 1) + '|')
+foreach ($r in $matrixIds) {
     $row = $graph.matrix.$r
-    $cells = foreach ($c in $ids) { $v = if ($row) { $row.$c } else { $null }; if ($v) { if ($r -eq $c) { "($v)" } else { "$v" } } else { '' } }
+    $cells = foreach ($c in $matrixIds) { $v = if ($row) { $row.$c } else { $null }; if ($v) { if ($r -eq $c) { "($v)" } else { "$v" } } else { '' } }
     Add ("| **$(ModName $r)** | " + ($cells -join ' | ') + ' |')
 }
 Add
@@ -461,4 +660,7 @@ if ($graph.ambiguities.Count -gt 0) {
 }
 
 [IO.File]::WriteAllText((Join-Path $OutDir 'report.md'), $sb.ToString())
+$viewerPath = Join-Path $OutDir 'index.html'
 Write-Host "Wrote $OutDir"
+Write-Host "  Viewer: $viewerPath"
+if ($Open) { Open-Viewer $viewerPath }

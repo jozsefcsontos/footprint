@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
+### Added
+
+- One-command run: `-Repo <folder>` (or passing a folder directly) creates a starter config if none exists, runs the analysis, and opens the viewer with `-Open`.
+- Snapshot comparison: `-Compare <before> <after>` prints a Markdown diff table (and writes `compare.md` and a pre-loaded comparison `index.html` when `-OutDir` is given).
+- In-viewer comparison: click **Compare snapshot…** in the viewer header to load any other `graph.json` from disk and view side-by-side before/after bars, deltas and entry point changes (with Swap and Clear).
+- Built-in OpenAI (`gpt-5`, `gpt-4.1`, `o3`) and Gemini (`gemini-2.5-pro`, `gemini-2.5-flash`) models, plus `-ListModels` to list all built-in models.
+- Coverage and sanity diagnostics: console summary of entry points by kind, plus a warning in console output and Findings when 20% or more (at least 2) entry points have call depth 1.
+- Pre-generated layered-vs-slices comparison in `examples/compare/`.
+
+### Changed
+
+- Viewer upgrades:
+  - Headline summary strip at the top of **Findings** with clickable cards for Codebase, Read per entry point (median), AI tokens per entry point (median) and Dependencies across modules.
+  - Replaced the overlapping nested bar with three aligned bars on one shared scale (**Needed**, **Opened**, **Reachable**) showing multipliers against Needed and extra unrelated lines inside Opened.
+  - **Theme: Auto / Light / Dark** switcher in the header, persisted in `localStorage`.
+  - **Entry points** and **Classes** auto-select the top row, support `/` to focus search and `Esc` to clear, and make call tree classes, class dependencies, high-leverage files and module mapping chips clickable.
+  - Cross-module calls inside the call tree are badged by module.
+  - Clicking any cell in the **Module matrix** lists the exact class-to-class dependencies with links to **Classes**.
+- Replaced "feature" with "entry point" across findings and viewer labels so every tab and card uses one consistent term.
+- Reordered `README.md` to show the layered-vs-slices comparison before configuration details; removed old `A / B / C` labels from user-facing tables in `README.md` and `report.md`.
+- Regenerated `examples/layered/report` and `examples/slices/report` with Footprint 0.4.0.
+
+### Fixed
+
+- **Module matrix** in the viewer no longer colors shared-module dependencies as crossings or counts them in the outgoing crossings total; shared columns are marked with a `shared` badge.
+- **Hotspots** finding now sorts by Opened lines (matching the displayed unit) instead of tokens, fixing unsorted-looking rows in `examples/slices`.
+- Fixed singular/plural grammar (`1 class`, `1 line`, `1 file`, `1 entry point`, `1 dependency`) in findings and the viewer call tree.
+- `report.md` now omits empty rows/columns (such as `Unassigned` when 0) from the module dependency matrix and marks shared columns as `*(shared)*`.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added
@@ -60,7 +91,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Output per snapshot: `graph.json`, `report.md`, and `index.html`, a local viewer with no server and light and dark modes.
 - `-Init`: writes a starter config. It classifies projects, maps one module per project, detects entry points and the git merge convention, and writes notes.
 
-[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/jozsefcsontos/footprint/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/jozsefcsontos/footprint/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/jozsefcsontos/footprint/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/jozsefcsontos/footprint/releases/tag/v0.1.0

@@ -1,35 +1,35 @@
 # Footprint: Shop, layered
 
-Commit `b20f819` (2026-12-04), generated 2026-12-04 10:33 by [Footprint 0.3.0](https://github.com/jozsefcsontos/footprint) from `layered.json`.
+Commit `0549c7c` (2026-12-04), generated 2026-12-04 12:02 by [Footprint 0.4.0](https://github.com/jozsefcsontos/footprint) from `layered.json`.
 Syntax-only analysis of constructor dependencies and calls; tokens are estimated for Claude Opus 5.5 at 3.1 characters per token.
 
 ## Findings
 
-### To change one feature, a developer reads about 4× more code than the feature uses.
+### To change one entry point, a developer reads about 4× more code than it uses.
 
 A typical entry point (an API action, a job, a message handler) runs about 101 lines of code. Following it means opening 18 files with about 444 lines. For the worst 10% of entry points it is 595 lines or more.
 
-*Why it matters:* Every change starts with reading, so this gap is paid on every change, by people and by AI coding assistants, which have to load the same code. It closes when large classes are split so that each feature opens only what it uses.
+*Why it matters:* Every change starts with reading, so this gap is paid on every change, by people and by AI coding assistants, which have to load the same code. It closes when large classes are split so that each entry point opens only what it uses.
 
 | Per entry point | Typical | Worst 10% | Largest |
 |---|---|---|---|
-| Needed: the code the feature runs | 101 lines | 138 lines | 182 lines |
+| Needed: the code the entry point runs | 101 lines | 138 lines | 182 lines |
 | Opened: the files you read to follow it | 444 lines | 595 lines | 698 lines |
-| Reachable: everything wired in through its dependencies | 483 lines | 628 lines | 628 lines |
+| Reachable: injected services and interfaces wired in | 483 lines | 628 lines | 628 lines |
 
-### To change a typical feature, an AI agent such as Claude Opus 5.5 loads about 5,023 tokens of code; 2 of 14 features load 6,577 or more.
+### To change a typical entry point, an AI agent such as Claude Opus 5.5 loads about 5,023 tokens of code; 2 of 14 entry points load 6,577 or more.
 
-That is what the files on its call path weigh; the code the feature runs is only about 1,523 tokens of it. The largest, OrdersController.Place, takes less than 1% of the model's 1M-token context window. Tokens are estimated for Claude Opus 5.5 at 3.1 characters per token.
+That is what the files on its call path weigh; the code the entry point runs is only about 1,523 tokens of it. The largest, OrdersController.Place, takes less than 1% of the model's 1M-token context window. Tokens are estimated for Claude Opus 5.5 at 3.1 characters per token.
 
 *Why it matters:* An agent pays for every token it loads, in time and money, and code the change does not need crowds out what it does: the more it has to hold, the easier it is to miss something. Splitting large classes cuts this as much as it cuts reading for people.
 
 | Per entry point | Typical | Worst 10% | Largest |
 |---|---|---|---|
-| Needed: the code the feature runs | 1,523 tokens | 2,241 tokens | 2,684 tokens |
+| Needed: the code the entry point runs | 1,523 tokens | 2,241 tokens | 2,684 tokens |
 | Opened: what an agent loads to follow it | 5,023 tokens | 6,577 tokens | 7,505 tokens |
 | Reachable: everything an agent could follow | 4,996 tokens | 6,589 tokens | 6,589 tokens |
 
-### The most expensive feature to change, OrdersController.Place, means reading 698 lines in 30 files.
+### The most expensive entry point to change, OrdersController.Place, means reading 698 lines in 30 files.
 
 These entry points need the most reading. The table shows how many classes and modules each one passes through; open one to see its call tree.
 
@@ -45,9 +45,9 @@ These entry points need the most reading. The table shows how many classes and m
 
 ### OrderManager.cs is read for 6 of 14 entry points: making it smaller helps all of them.
 
-These files are on the path of many entry points. Cutting them down, or splitting them so that each feature opens only its own part, reduces reading for every one of those features at once.
+These files are on the path of many entry points. Cutting them down, or splitting them so that each entry point opens only its own part, reduces reading for every one of those entry points at once.
 
-*Why it matters:* This is where refactoring pays off most: one change to the code, many features easier to change.
+*Why it matters:* This is where refactoring pays off most: one change to the code, many entry points easier to change.
 
 | File | Read for | Size | Read in total |
 |---|---|---|---|
@@ -61,7 +61,7 @@ These files are on the path of many entry points. Cutting them down, or splittin
 
 Through the dependencies injected into their constructors, those entry points can reach 628 lines or more, out of 1,079 lines of C# in all. Most of it flows through a few shared classes.
 
-*Why it matters:* Everything a feature can reach is something a change might affect, and something a reader or an AI assistant may have to check. Shared classes that many features depend on, and that pull in a lot behind them, are the main knots to untie.
+*Why it matters:* Everything an entry point can reach is something a change might affect, and something a reader or an AI assistant may have to check. Shared classes that many entry points depend on, and that pull in a lot behind them, are the main knots to untie.
 
 | Shared class | Reached from | Pulls in | Depends on |
 |---|---|---|---|
@@ -104,13 +104,13 @@ Read from the source without building it. Calls through events, reflection and c
 
 ## Context cost per entry point
 
-*Needed* (A) = the methods the entry point runs, plus the types they use. *Opened* (B) = the whole files on its call path: what you read to follow it. *Reachable* (C) = the whole files reachable through constructor dependencies.
+*Needed* = the methods the entry point runs, plus the types they use. *Opened* = the whole files on its call path: what you read to follow it. *Reachable* = the whole files of injected services and interfaces reachable through constructor dependencies (not data types or static helpers).
 
-| Tokens | Typical (median) | Worst 10% (p90) | Largest |
+| Measure (tokens) | Typical (median) | Worst 10% (p90) | Largest |
 |---|---|---|---|
-| Needed (A) | 1523 | 2241 | 2684 |
-| Opened (B) | 5023 | 6577 | 7505 |
-| Reachable (C) | 4996 | 6589 | 6589 |
+| Needed | 1523 | 2241 | 2684 |
+| Opened | 5023 | 6577 | 7505 |
+| Reachable | 4996 | 6589 | 6589 |
 | Call depth | 4 | 6 | 6 |
 | Modules on the call path | 3 | 4 | 4 |
 
@@ -160,15 +160,14 @@ Read from the source without building it. Calls through events, reflection and c
 
 ## Module dependency matrix
 
-Rows depend on columns; each cell counts class-to-class dependencies.
+Rows depend on columns; each cell counts class-to-class dependencies. Columns marked *(shared)* are shared modules and do not count as module crossings.
 
-| | Catalog | Ordering | Customers | Shared | Unassigned |
-|---|---|---|---|---|---|
-| **Catalog** | (2) | 1 | 1 | 5 |  |
-| **Ordering** | 2 | (7) | 1 | 7 |  |
-| **Customers** |  | 1 | (2) | 4 |  |
-| **Shared** |  |  |  | (3) |  |
-| **Unassigned** |  |  |  |  |  |
+| | Catalog | Ordering | Customers | Shared *(shared)* |
+|---|---|---|---|---|
+| **Catalog** | (2) | 1 | 1 | 5 |
+| **Ordering** | 2 | (7) | 1 | 7 |
+| **Customers** |  | 1 | (2) | 4 |
+| **Shared** |  |  |  | (3) |
 
 ## Module mapping (for review)
 

@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
     Runs footprint.ps1 on the sample codebase in tests/shop and checks the results against values worked out by hand.
@@ -262,10 +262,10 @@ try {
     $finding = @{}
     foreach ($f in $fs) { $finding[$f.id] = $f }
     Check 'findings, in order' ($fs.id) 'reading', 'agents', 'cochange', 'hotspots', 'leverage', 'reach', 'modules', 'trust'
-    Check 'reading: title' ($finding.reading.title -match '^To change one feature, a developer reads about [\d.]+× more code than the feature uses\.$') $true
+    Check 'reading: title' ($finding.reading.title -match '^To change one entry point, a developer reads about [\d.]+× more code than it uses\.$') $true
     Check 'reading: rows' $finding.reading.rows.Count 3
     Check 'agents: second finding' $data.findings[1].id 'agents'
-    Check 'agents: title' ($finding.agents.title -match '^To change a typical feature, an AI coding agent loads about [\d,]+ tokens of code; [\d,]+ of 6 features load [\d,]+ or more\.$') $true
+    Check 'agents: title' ($finding.agents.title -match '^To change a typical entry point, an AI coding agent loads about [\d,]+ tokens of code; [\d,]+ of 6 entry points load [\d,]+ or more\.$') $true
     Check 'agents: largest first, linked' "$($finding.agents.figure.items[0].name) $($finding.agents.figure.items[0].link.tab)" 'OrdersController.Post entries'
     Check 'tokens: no model means 4 characters per token' "$($meta.tokens.model)|$($meta.tokens.charsPerToken)|$($meta.tokens.note)" '|4|estimated at 4 characters per token'
     Check 'cochange: title' $finding.cochange.title 'A typical change touches 2 projects; 1 of 2 touched 2 or more.'
@@ -319,6 +319,39 @@ try {
     Check 'examples: layered features cross modules' ($L.totals.crossModuleEdges -gt 0) $true
     Check 'examples: slices do not (Shared is a shared module)' "$($V.totals.crossModuleEdges) $(@($V.modules | Where-Object shared).id)" '0 shared'
     Check 'examples: no absolute paths in the output' ($example.slices.meta.root) '.'
+
+    # --- 0.4.0 checks: hotspots sort by lines, singular grammar, matrix formatting, -ListModels, -Repo, -Compare ---
+    $slicesHotspots = @($example.slices.findings | Where-Object id -eq 'hotspots').rows
+    Check 'examples/slices: hotspots sorted by lines (AbandonedOrdersJob before RegisterCustomerEndpoint)' "$($slicesHotspots[0].cells[0]), $($slicesHotspots[1].cells[0]), $($slicesHotspots[2].cells[0])" 'PlaceOrderEndpoint, AbandonedOrdersJob, RegisterCustomerEndpoint'
+    $slicesReach = @($example.slices.findings | Where-Object id -eq 'reach').rows | Where-Object { $_.cells[0] -eq 'AuditLog' }
+    Check 'examples/slices: singular grammar (1 class, not 1 classes)' $slicesReach.cells[3] '1 class'
+    $slicesMd = Get-Content (Join-Path $work 'example-slices/report.md') -Raw
+    Check 'report.md: omits empty Unassigned column from module matrix' ($slicesMd -match '\|\s*Unassigned\s*\|') $false
+    Check 'report.md: marks shared module column in matrix' ($slicesMd.Contains('Shared *(shared)*')) $true
+    Check 'report.md: uses plain Needed/Opened/Reachable without A/B/C' ($slicesMd.Contains('| Needed |') -and -not $slicesMd.Contains('Needed (A)')) $true
+
+    $modelsOut = (pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -ListModels 2>&1) -join "`n"
+    Check 'ListModels: exit 0' $LASTEXITCODE 0
+    Check 'ListModels: includes Claude, OpenAI and Gemini models' ($modelsOut.Contains('claude-opus-5-5') -and $modelsOut.Contains('gpt-5') -and $modelsOut.Contains('gemini-2.5-pro')) $true
+
+    $outGpt = Join-Path $work 'out-gpt'
+    $null = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $work 'shop.json') -OutDir $outGpt -Model gpt-5 2>&1
+    Check 'tokens: gpt-5 works' $LASTEXITCODE 0
+    $gptData = Get-Content (Join-Path $outGpt 'graph.json') -Raw | ConvertFrom-Json -Depth 64
+    Check 'tokens: gpt-5 config' "$($gptData.meta.tokens.model)|$($gptData.meta.tokens.charsPerToken)|$($gptData.meta.tokens.context)" 'gpt-5|4|400000'
+
+    $repoCfg = Join-Path $work 'auto/shop-auto.json'
+    $repoOut = Join-Path $work 'auto-out'
+    $null = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Repo $shop -Config $repoCfg -OutDir $repoOut 2>&1
+    Check '-Repo: exit 0 and creates config + snapshot in one command' ($LASTEXITCODE -eq 0 -and (Test-Path $repoCfg) -and (Test-Path (Join-Path $repoOut 'index.html'))) $true
+
+    $cmpDir = Join-Path $work 'cmp-out'
+    $cmpMd = (pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Compare (Join-Path $work 'example-layered') (Join-Path $work 'example-slices') -OutDir $cmpDir 2>&1) -join "`n"
+    Check '-Compare: exit 0' $LASTEXITCODE 0
+    Check '-Compare: prints markdown diff with deltas' ($cmpMd.Contains('Shop, layered') -and $cmpMd.Contains('Shop, vertical slices') -and $cmpMd.Contains('-73%') -and $cmpMd.Contains('-100%')) $true
+    Check '-Compare: writes compare.md and comparison index.html' ((Test-Path (Join-Path $cmpDir 'compare.md')) -and (Test-Path (Join-Path $cmpDir 'index.html'))) $true
+    $cmpHtml = Get-Content (Join-Path $cmpDir 'index.html') -Raw
+    Check '-Compare: embeds both snapshots in index.html' (-not $cmpHtml.Contains('/*__COMPARE__*/null') -and $cmpHtml.Contains('Shop, layered') -and $cmpHtml.Contains('Shop, vertical slices')) $true
 }
 finally {
     if ($Keep) { Write-Host "Kept $work" }
