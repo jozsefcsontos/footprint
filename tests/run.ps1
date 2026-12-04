@@ -228,6 +228,40 @@ try {
     Check 'Job: C tokens' $e.c.tokens (Tokens $cJob)
     Check 'Job: C modules' $e.c.modules 4
 
+    # --- reach per class and file sizes, for the findings ---
+    Check 'ShopDbContext reached from (all six entry points)' $type.ShopDbContext.reachEntries 6
+    Check 'ProductService reached from' $type.ProductService.reachEntries 5
+    Check 'OrderRepository reached from' $type.OrderRepository.reachEntries 4
+    Check 'OrderService reached from' $type.OrderService.reachEntries 3
+    Check 'OrdersController is an entry point' $type.OrdersController.isEntryPoint $true
+    Check 'OrderService is not an entry point' $type.OrderService.isEntryPoint $false
+    $orderServiceReach = "${O}OrderService.cs", "${O}OrderRepository.cs", "${Ca}ProductService.cs", "${S}SystemClock.cs", "${S}Logging.cs",
+        "${D}ShopDbContext.cs", "${O}IOrderRepository.cs", "${Ca}IProductService.cs", "${S}IClock.cs"
+    Check 'OrderService reach tokens' $type.OrderService.reach.tokens (Tokens $orderServiceReach)
+    Check 'file sizes listed' @($g.fileSizes.PSObject.Properties).Count 19
+    Check 'file size of OrdersController.cs' $g.fileSizes."${Ap}Controllers/OrdersController.cs".tokens (Tokens "${Ap}Controllers/OrdersController.cs")
+
+    # --- findings ---
+    $fs = @($data.findings)
+    $finding = @{}
+    foreach ($f in $fs) { $finding[$f.id] = $f }
+    Check 'findings, in order' ($fs.id) 'reading', 'cochange', 'hotspots', 'leverage', 'reach', 'modules', 'trust'
+    Check 'reading: title' ($finding.reading.title -match '^To change one feature, a developer reads about [\d.]+× more code than the feature uses\.$') $true
+    Check 'reading: rows' $finding.reading.rows.Count 3
+    Check 'cochange: title' $finding.cochange.title 'A typical change touches 2 projects; 1 in 10 touches 2 or more.'
+    Check 'cochange: widest change first' $finding.cochange.rows[0].cells[0] 'Merge pull request #1 from dev/feature1'
+    Check 'hotspots: most expensive first' $finding.hotspots.rows[0].cells[0] 'OrdersController.Post'
+    Check 'hotspots: link to the call tree' "$($finding.hotspots.rows[0].link.tab) $($finding.hotspots.rows[0].link.id)" 'entries OrdersController.Post'
+    Check 'leverage: title' $finding.leverage.title 'OrdersController.cs is read for 3 of 6 entry points: making it smaller helps all of them.'
+    Check 'leverage: Logging.cs is read for two' (@($finding.leverage.rows | Where-Object { $_.cells[0] -eq "${S}Logging.cs" }).cells[1]) '2 entry points'
+    Check 'reach: no entry point classes among the shared classes' @($finding.reach.rows | Where-Object { $_.cells[0] -in 'OrdersController', 'CatalogEndpoints', 'ProductEndpoints', 'CleanupJob' }).Count 0
+    Check 'reach: links to classes' (@($finding.reach.rows.link.tab | Sort-Object -Unique)) 'classes'
+    Check 'modules: title' $finding.modules.title '92% of the dependencies between classes cross module boundaries.'
+    Check 'modules: not one module per project' $finding.modules.byProject $false
+    Check 'modules: largest flow first' ($finding.modules.rows[0].cells -join ' ') 'Ordering Shared 2'
+    Check 'trust: nothing ambiguous or unassigned' ($finding.trust.text -match 'matched more than one|no module rule') $false
+    Check 'report.md has the findings' ((Get-Content (Join-Path $out 'report.md') -Raw).Contains("### $($finding.leverage.title)")) $true
+
     # --- co-change ---
     Check 'merged changes' $meta.git.changes 2
     $change = @{}

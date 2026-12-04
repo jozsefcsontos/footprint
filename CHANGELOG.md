@@ -7,9 +7,12 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - `tests/run.ps1`: checks the results on a sample codebase (`tests/shop`) against values worked out by hand, including co-change over a generated git history.
+- Findings: plain-language conclusions computed from the numbers, each with why it matters and the evidence. They cover reading overhead, co-change, the most expensive entry points, the files that most entry points read, shared classes that wire entry points to much of the codebase, module crossings, and how far to trust the numbers. They are the viewer's first tab and the first section of `report.md`, and are written to `graph.json`.
+- `graph.json`: the size of every file (`fileSizes`), and per class its own reach (`reach`), how many entry points reach it (`reachEntries`) and whether it is an entry point.
 
 ### Changed
 
+- The viewer and `report.md` use plain names: Needed, Opened and Reachable for A, B and C; typical, worst 10% and largest for median, p90 and max. The viewer shows lines next to tokens, explains each tab in one line, and links findings to the call trees and classes behind them.
 - Snapshots are written next to the config file (`<date>-<commit>/`), no longer under `out/<name>/` beside it, so a config and its snapshots share one folder. `-Init` creates the config's folder.
 - Each snapshot includes `config.json`, a copy of the config the run used.
 

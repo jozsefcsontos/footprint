@@ -56,6 +56,15 @@
   details summary { cursor: pointer; color: var(--muted); margin: 8px 0 4px; }
   .mono { font: 12px ui-monospace, Consolas, monospace; }
   .warn { color: var(--warn); }
+  .lead { max-width: 760px; font-size: 15px; margin: 14px 0 6px; }
+  .hint { max-width: 900px; margin: 12px 0; }
+  .finding { max-width: 980px; margin: 26px 0 0; }
+  .finding h3 { font-size: 17px; margin: 0 0 6px; font-weight: 600; }
+  .finding p { margin: 0 0 8px; max-width: 760px; }
+  .finding .why { color: var(--muted); }
+  .finding.quiet h3 { font-size: 14px; color: var(--muted); }
+  .finding.quiet p { color: var(--muted); font-size: 13px; }
+  .finding .wrap { margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -65,6 +74,7 @@
 </header>
 <nav id="nav"></nav>
 <main>
+  <section id="s-findings"></section>
   <section id="s-overview"></section>
   <section id="s-entries"></section>
   <section id="s-classes"></section>
@@ -90,7 +100,7 @@
   $('#title').textContent = `Footprint: ${M.name}`;
   $('#subtitle').innerHTML = `Commit <span class="mono">${esc(M.commit)}</span> (${esc(M.commitDate || '')}) · generated ${esc(M.generatedAt)} · ${esc(M.root)}`;
 
-  const tabs = [['overview', 'Overview'], ['entries', 'Entry points'], ['classes', 'Classes'], ['matrix', 'Module matrix'], ['mapping', 'Module mapping']];
+  const tabs = [['findings', 'Findings'], ['overview', 'Numbers'],['entries', 'Entry points'], ['classes', 'Classes'], ['matrix', 'Module matrix'], ['mapping', 'Module mapping']];
   if (M.git) tabs.push(['git', 'Co-change']);
   $('#nav').innerHTML = tabs.map(([id, l]) => `<button data-t="${id}">${l}</button>`).join('');
   function show(id) {
@@ -123,11 +133,40 @@
     return { median: q(.5), p90: q(.9), max: s[s.length - 1] };
   }
 
+  // links from the findings into the other tabs: open.entries(id), open.classes(id)
+  const open = {};
+
+  // ---------- findings ----------
+  (function () {
+    const num = s => /^[\d,.]+( |$)/.test(String(s));
+    let h = `<p class="lead">How much code does someone have to read to change one feature of <b>${esc(M.name)}</b>, how far can a change reach,
+      and how do the parts depend on each other? These findings are computed from the code at commit <span class="mono">${esc(M.commit)}</span>.
+      The other tabs hold the details behind them.</p>`;
+    (DATA.findings || []).forEach(f => {
+      h += `<div class="finding${f.id === 'trust' ? ' quiet' : ''}"><h3>${esc(f.title)}</h3><p>${esc(f.text)}</p>`;
+      if (f.why) h += `<p class="why"><b>Why it matters:</b> ${esc(f.why)}</p>`;
+      if (f.rows.length) {
+        const right = f.rows[0].cells.map(num);
+        h += `<div class="wrap"><table><thead><tr>${f.columns.map((c, i) => `<th class="${right[i] ? 'n' : ''}">${esc(c)}</th>`).join('')}</tr></thead><tbody>
+          ${f.rows.map(r => `<tr${r.link ? ` class="row" data-tab="${esc(r.link.tab)}" data-id="${esc(r.link.id)}" title="Show the details"` : ''}>
+            ${r.cells.map((c, i) => `<td class="${right[i] ? 'n' : ''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      }
+      h += '</div>';
+    });
+    $('#s-findings').innerHTML = h;
+    $('#s-findings').addEventListener('click', e => {
+      const tr = e.target.closest('tr[data-tab]');
+      if (tr && open[tr.dataset.tab]) open[tr.dataset.tab](tr.dataset.id);
+    });
+  })();
+
   // ---------- overview ----------
   (function () {
     const t = G.totals, E = G.entries;
     const card = (v, l) => `<div class="card"><div class="v">${v}</div><div class="l">${l}</div></div>`;
     const a = stats(E.map(e => e.a.tokens)), b = stats(E.map(e => e.b.tokens)), c = stats(E.map(e => e.c.tokens)), d = stats(E.map(e => e.depth));
+    const al = stats(E.map(e => e.a.lines)), bl = stats(E.map(e => e.b.lines)), cl = stats(E.map(e => e.c.lines));
+    const cell = (s, l, k) => `<td class="n">${fmt(s[k])}<div class="sub">${fmt(l[k])} lines</div></td>`;
     let h = `<h2>Codebase</h2><div class="cards">
       ${card(fmt(t.files), 'C# files')}${card(fmt(t.lines), 'lines')}
       ${card(`${fmt(t.publicTypes)} / ${fmt(t.types)}`, 'public / all top-level types')}
@@ -137,15 +176,15 @@
       ${card(fmt(t.entryPoints), 'entry points')}
       ${G.counters.map(c => card(fmt(c.count), esc(c.label))).join('')}
     </div>
-    <h2>Context cost per entry point <span class="sub">(tokens ≈ characters / 4)</span></h2>
+    <h2>Context cost per entry point <span class="sub">(in tokens, ≈ characters / 4, with lines below)</span></h2>
     <div class="wrap"><table>
-      <thead><tr><th>Measure</th><th>What it counts</th><th class="n">Median</th><th class="n">p90</th><th class="n">Max</th></tr></thead><tbody>
-      <tr><td>A · needed</td><td class="sub">methods reached by following calls, plus the DTO, entity and enum types they use</td><td class="n">${fmt(a.median)}</td><td class="n">${fmt(a.p90)}</td><td class="n">${fmt(a.max)}</td></tr>
-      <tr><td>B · on path</td><td class="sub">whole files of every class on the call path, the interfaces crossed and the types used: roughly what an agent reads</td><td class="n">${fmt(b.median)}</td><td class="n">${fmt(b.p90)}</td><td class="n">${fmt(b.max)}</td></tr>
-      <tr><td>C · closure</td><td class="sub">whole files reachable through constructor dependencies: the coupling around the entry point</td><td class="n">${fmt(c.median)}</td><td class="n">${fmt(c.p90)}</td><td class="n">${fmt(c.max)}</td></tr>
-      <tr><td>Call depth</td><td class="sub">longest chain of method calls from the entry point</td><td class="n">${d.median}</td><td class="n">${d.p90}</td><td class="n">${d.max}</td></tr>
+      <thead><tr><th>Measure</th><th>What it counts</th><th class="n">Typical</th><th class="n">Worst 10%</th><th class="n">Largest</th></tr></thead><tbody>
+      <tr><td>Needed <span class="sub">(A)</span></td><td class="sub">the methods the entry point runs, plus the DTO, entity and enum types they use: the least you must read</td>${cell(a, al, 'median')}${cell(a, al, 'p90')}${cell(a, al, 'max')}</tr>
+      <tr><td>Opened <span class="sub">(B)</span></td><td class="sub">the whole files of every class on the call path, the interfaces crossed and the types used: what you read in practice</td>${cell(b, bl, 'median')}${cell(b, bl, 'p90')}${cell(b, bl, 'max')}</tr>
+      <tr><td>Reachable <span class="sub">(C)</span></td><td class="sub">the whole files reachable through constructor dependencies: everything a change could touch</td>${cell(c, cl, 'median')}${cell(c, cl, 'p90')}${cell(c, cl, 'max')}</tr>
+      <tr><td>Call depth</td><td class="sub">the longest chain of method calls from the entry point</td><td class="n">${d.median}</td><td class="n">${d.p90}</td><td class="n">${d.max}</td></tr>
     </tbody></table></div>
-    <p class="sub">B − A is the cost of reading whole classes to change one use case: what vertical slices should shrink. Syntax-only analysis: calls through events, reflection, chained members and framework code are not followed.</p>`;
+    <p class="sub">Opened minus Needed is the cost of reading whole classes to change one use case: what splitting classes, or vertical slices, should shrink. Syntax-only analysis: calls through events, reflection, chained members and framework code are not followed.</p>`;
     if (G.ambiguities.length) h += `<p class="sub warn">${G.ambiguities.length} name(s) resolved to more than one type; see the report.</p>`;
     $('#s-overview').innerHTML = h;
   })();
@@ -154,7 +193,10 @@
   (function () {
     const el = $('#s-entries');
     const kinds = [...new Set(G.entries.map(e => e.kind))];
-    el.innerHTML = `<div class="tools"><input id="ef" placeholder="Filter entry points" size="30">
+    el.innerHTML = `<p class="sub hint">Each row is an entry point: an API action, endpoint, job or handler. <b>Needed</b> is the code it runs,
+      <b>Opened</b> the files you read to follow it, <b>Reachable</b> everything wired in through its dependencies (all in tokens).
+      Click a row to see its call tree.</p>
+      <div class="tools"><input id="ef" placeholder="Filter entry points" size="30">
       <select id="ek"><option value="">All kinds</option>${kinds.map(k => `<option>${esc(k)}</option>`).join('')}</select>
       <select id="em"><option value="">All modules</option>${modules.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select>
       <span class="sub" id="ec"></span></div>
@@ -163,9 +205,9 @@
     const cols = [
       { k: 'id', h: 'Entry point', v: e => e.id, f: e => `${esc(e.id)}<div class="sub">${esc(e.kind)}</div>` },
       { k: 'module', h: 'Module', v: e => modName[e.module] || e.module, f: e => badge(e.module) },
-      { k: 'a', h: 'A', n: 1, v: e => e.a.tokens, f: e => fmt(e.a.tokens) },
-      { k: 'b', h: 'B', n: 1, v: e => e.b.tokens, f: e => `${fmt(e.b.tokens)}<div class="bar" style="width:${Math.max(2, 100 * e.b.tokens / maxB)}%"></div>` },
-      { k: 'c', h: 'C', n: 1, v: e => e.c.tokens, f: e => fmt(e.c.tokens) },
+      { k: 'a', h: 'Needed', n: 1, v: e => e.a.tokens, f: e => fmt(e.a.tokens) },
+      { k: 'b', h: 'Opened', n: 1, v: e => e.b.tokens, f: e => `${fmt(e.b.tokens)}<div class="bar" style="width:${Math.max(2, 100 * e.b.tokens / maxB)}%"></div>` },
+      { k: 'c', h: 'Reachable', n: 1, v: e => e.c.tokens, f: e => fmt(e.c.tokens) },
       { k: 'depth', h: 'Depth', n: 1, v: e => e.depth },
       { k: 'classes', h: 'Classes', n: 1, v: e => e.classes },
       { k: 'mods', h: 'Modules', n: 1, v: e => e.modules.length }
@@ -178,6 +220,13 @@
     }
     ['#ef', '#ek', '#em'].forEach(s => $(s).addEventListener('input', apply));
     apply();
+    open.entries = id => {
+      show('entries');
+      ['#ef', '#ek', '#em'].forEach(s => $(s).value = '');
+      apply();
+      const tr = $(`#et tr[data-i="${G.entries.findIndex(e => e.id === id)}"]`);
+      if (tr) { tr.click(); tr.scrollIntoView({ block: 'center' }); }
+    };
 
     function detail(e) {
       const kids = {};
@@ -195,9 +244,9 @@
       }
       $('#ed').innerHTML = `<b>${esc(e.id)}</b> ${badge(e.module)}
         <div class="kv">
-          <div>A · needed</div><div>${fmt(e.a.tokens)} tokens · ${fmt(e.a.lines)} lines</div>
-          <div>B · on path</div><div>${fmt(e.b.tokens)} tokens · ${fmt(e.b.lines)} lines · ${e.b.files.length} files</div>
-          <div>C · closure</div><div>${fmt(e.c.tokens)} tokens · ${fmt(e.c.files)} files · ${e.c.types} classes · ${e.c.modules} modules</div>
+          <div>Needed</div><div>${fmt(e.a.lines)} lines · ${fmt(e.a.tokens)} tokens</div>
+          <div>Opened</div><div>${fmt(e.b.lines)} lines · ${fmt(e.b.tokens)} tokens · ${e.b.files.length} files</div>
+          <div>Reachable</div><div>${fmt(e.c.lines)} lines · ${fmt(e.c.tokens)} tokens · ${fmt(e.c.files)} files · ${e.c.types} classes · ${e.c.modules} modules</div>
           <div>Call depth</div><div>${e.depth} · ${e.methods} methods in ${e.classes} classes</div>
           <div>Modules on path</div><div>${e.modules.map(badge).join(' ')}</div>
           <div>Databases</div><div>${e.dbContexts.map(esc).join(', ') || '<span class="sub">none reached</span>'}</div>
@@ -212,7 +261,10 @@
   // ---------- classes ----------
   (function () {
     const el = $('#s-classes');
-    el.innerHTML = `<div class="tools"><input id="cf" placeholder="Filter classes" size="30">
+    el.innerHTML = `<p class="sub hint">The classes that take or are given dependencies. A class that <b>depends on</b> many others is wide:
+      hard to read in parts. One that many classes <b>use</b>, or that many entry points <b>reach</b>, spreads every change to it.
+      Click a row to see both directions.</p>
+      <div class="tools"><input id="cf" placeholder="Filter classes" size="30">
       <select id="cm"><option value="">All modules</option>${modules.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select><span class="sub" id="cc"></span></div>
       <div class="split"><div class="wrap" id="ct"></div><div class="detail" id="cd"><span class="sub">Select a class to see what it depends on and what uses it.</span></div></div>`;
     const byId = Object.fromEntries(G.types.map(t => [t.id, t]));
@@ -223,6 +275,7 @@
       { k: 'module', h: 'Module', v: t => modName[t.module] || t.module, f: t => badge(t.module) },
       { k: 'fanOut', h: 'Depends on', n: 1, v: t => t.fanOut },
       { k: 'fanIn', h: 'Used by', n: 1, v: t => t.fanIn },
+      { k: 'reachEntries', h: 'Reached from', n: 1, v: t => t.reachEntries ?? 0, f: t => `${fmt(t.reachEntries ?? 0)}<div class="sub">entry points</div>` },
       { k: 'lines', h: 'Lines', n: 1, v: t => t.lines, f: t => fmt(t.lines) },
       { k: 'tokens', h: 'Tokens', n: 1, v: t => t.tokens, f: t => fmt(t.tokens) }
     ];
@@ -244,13 +297,21 @@
     }
     ['#cf', '#cm'].forEach(s => $(s).addEventListener('input', apply));
     apply();
+    open.classes = id => {
+      show('classes');
+      ['#cf', '#cm'].forEach(s => $(s).value = '');
+      apply();
+      const tr = $(`#ct tr[data-i="${G.types.findIndex(t => t.id === id)}"]`);
+      if (tr) { tr.click(); tr.scrollIntoView({ block: 'center' }); }
+    };
   })();
 
   // ---------- matrix ----------
   (function () {
     const ids = modules.map(m => m.id).filter(id => G.matrix[id] || Object.values(G.matrix).some(r => r[id]));
     const max = Math.max(1, ...ids.flatMap(r => ids.map(c => r !== c ? (G.matrix[r]?.[c] || 0) : 0)));
-    let h = `<p class="sub">Rows depend on columns. Each cell counts class-to-class dependencies (constructor and endpoint parameters; an interface counts toward its implementation). The diagonal, in grey, is dependencies inside a module.</p>
+    let h = `<p class="sub hint">Rows depend on columns. Each cell counts class-to-class dependencies (constructor and endpoint parameters; an interface counts toward its implementation). The diagonal, in grey, is dependencies inside a module.
+      Look for large numbers away from the diagonal: each one is a dependency that would need a stable, public contract if those modules were separated or owned by different teams.</p>
       <div class="wrap"><table class="matrix"><thead><tr><th></th>${ids.map(c => `<th>${badge(c)}</th>`).join('')}<th>Out</th></tr></thead><tbody>`;
     ids.forEach(r => {
       let rowOut = 0;
@@ -284,7 +345,7 @@
     const g = M.git;
     const r = (l, s) => `<tr><td>${l}</td><td class="n">${fmt(s.median)}</td><td class="n">${fmt(s.p90)}</td><td class="n">${fmt(s.max)}</td></tr>`;
     $('#s-git').innerHTML = `<p class="sub">${g.changes} merged changes since ${esc(g.since)}. Production paths exclude tests.</p>
-      <div class="wrap"><table><thead><tr><th>Per change</th><th class="n">Median</th><th class="n">p90</th><th class="n">Max</th></tr></thead><tbody>
+      <div class="wrap"><table><thead><tr><th>Per change</th><th class="n">Typical</th><th class="n">Worst 10%</th><th class="n">Largest</th></tr></thead><tbody>
       ${r('Files', g.files)}${r('Projects', g.projects)}${r('Production files', g.prodFiles)}${r('Production projects', g.prodProjects)}${r('Lines changed', g.linesChanged)}
       </tbody></table></div><h2>Changes</h2><div class="wrap" id="gt"></div>`;
     table($('#gt'), [
@@ -297,7 +358,7 @@
     ], M.changes, { sort: 'date' });
   })();
 
-  show((location.hash || '#overview').slice(1));
+  show((location.hash || '#findings').slice(1));
 })();
 </script>
 </body>

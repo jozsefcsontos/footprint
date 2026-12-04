@@ -896,8 +896,22 @@ namespace Footprint
             return seen;
         }
 
+        // per class: how many entry points reach it through constructor dependencies
+        Dictionary<TypeEntry, int> reachEntries = new Dictionary<TypeEntry, int>();
+        HashSet<TypeEntry> entryTypes = new HashSet<TypeEntry>();
+
+        // the size of the files reachable from a class through constructor dependencies (C, for any class)
+        object Reach(TypeEntry t)
+        {
+            var ifaces = new HashSet<TypeEntry>();
+            var closure = Closure(t, ifaces);
+            var paths = closure.SelectMany(x => x.Files).Concat(ifaces.SelectMany(i => i.Files)).ToList();
+            return new { tokens = FilesChars(paths) / 4, lines = FilesLines(paths) };
+        }
+
         object EntryResult(string id, string kind, TypeEntry type, string method, List<string> methods)
         {
+            entryTypes.Add(type);
             var w = new Walk();
             foreach (var m in methods) Visit(type, m, w);
             int depth = CallDepth(w, methods.Select(m => GroupKey(type, m)));
@@ -910,6 +924,12 @@ namespace Footprint
             var cIfaces = new HashSet<TypeEntry>();
             var closure = Closure(type, cIfaces);
             var cFiles = closure.SelectMany(t => t.Files).Concat(cIfaces.SelectMany(i => i.Files)).Distinct().ToList();
+            foreach (var t in closure)
+            {
+                int n;
+                reachEntries.TryGetValue(t, out n);
+                reachEntries[t] = n + 1;
+            }
 
             return new
             {
@@ -995,6 +1015,8 @@ namespace Footprint
                 {
                     files = files.Count,
                     lines = files.Values.Sum(f => f.Lines),
+                    tokens = files.Values.Sum(f => (long)f.Chars) / 4,
+                    unassigned = nodes.Count(t => t.Module == "unassigned"),
                     types = topLevel.Count,
                     publicTypes = topLevel.Count(t => t.IsPublic),
                     nonPublicTypes = topLevel.Count(t => !t.IsPublic),
@@ -1018,8 +1040,13 @@ namespace Footprint
                     isPublic = t.IsPublic,
                     isDbContext = t.IsDbContext,
                     fanOut = outEdges.ContainsKey(t) ? outEdges[t].Where(e => e.Kind != "inherits").Select(e => e.Via ?? e.To).Distinct().Count() : 0,
-                    fanIn = fanIn.ContainsKey(t) ? fanIn[t] : 0
+                    fanIn = fanIn.ContainsKey(t) ? fanIn[t] : 0,
+                    isEntryPoint = entryTypes.Contains(t),
+                    reach = Reach(t),
+                    reachEntries = reachEntries.ContainsKey(t) ? reachEntries[t] : 0
                 }).ToList(),
+                fileSizes = files.Values.OrderBy(f => f.Path, StringComparer.Ordinal)
+                    .ToDictionary(f => f.Path, f => new { tokens = f.Chars / 4, lines = f.Lines, project = f.Project }),
                 allTypes = types.Values.Where(t => t.Kind != "enum").OrderBy(t => t.Module).ThenBy(t => t.FullName)
                     .Select(t => new { id = t.FullName, name = t.Name, kind = t.Kind, module = t.Module, project = t.Project, node = nodes.Contains(t) }).ToList(),
                 edges = edges.Select(e => new { from = e.From.FullName, to = e.To.FullName, via = e.Via != null ? e.Via.FullName : null, kind = e.Kind }).ToList(),

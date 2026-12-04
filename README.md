@@ -54,9 +54,9 @@ For each entry point, Footprint walks the calls it makes, through interfaces to 
 
 | | Name | What it counts | Reads as |
 |---|---|---|---|
-| **A** | needed | The bodies of the methods reached, plus the DTO, entity and enum types they use | The least you must read to understand the call |
-| **B** | on path | Whole files of every class on the call path, the interfaces crossed and the types used | What you actually open in practice |
-| **C** | closure | Whole files of everything reachable through constructor dependencies | What a reader, or an agent, pulls in by following every injected dependency |
+| **A** | Needed | The bodies of the methods reached, plus the DTO, entity and enum types they use | The least you must read to understand the call |
+| **B** | Opened | Whole files of every class on the call path, the interfaces crossed and the types used | What you actually open in practice |
+| **C** | Reachable | Whole files of everything reachable through constructor dependencies | What a reader, or an agent, pulls in by following every injected dependency |
 
 It also reports, per entry point:
 - the **call depth**: the longest chain of calls, counting each method once. Methods that call each other in a cycle all count, once each.
@@ -78,8 +78,17 @@ For every merged change since a date, Footprint counts the files, projects and l
 
 ## The viewer
 
-`index.html` has these tabs:
-- **Overview:** the totals, the counters, and the context cost (median, p90 and max).
+`index.html` opens on **Findings**: what the numbers say, in sentences you can show to a team or a manager without explaining the tool first. Each finding says why it matters and shows its evidence, linked to the details. The findings cover:
+- how much more code a developer reads than a feature uses (Opened against Needed)
+- how many projects a typical merged change touches
+- the entry points that are most expensive to change
+- the files that the most entry points read: where refactoring pays off most
+- the shared classes that wire entry points to a large part of the codebase
+- how many dependencies cross modules, and the largest flows
+- how far to trust the numbers
+
+`report.md` starts with the same findings. The other tabs hold the details:
+- **Numbers:** the totals, the counters, and the context cost (typical, worst 10% and largest).
 - **Entry points:** a sortable list. Click an entry point to see its call tree.
 - **Classes:** a sortable list. Click a class to see its dependencies and dependents.
 - **Module matrix:** the dependencies between modules.

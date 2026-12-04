@@ -275,7 +275,11 @@ $meta = [ordered]@{
     changes     = $changes
 }
 $metaJson = $meta | ConvertTo-Json -Depth 10 -Compress
-$data = '{"meta":' + $metaJson + ',"graph":' + $graphJson + '}'
+
+. (Join-Path $PSScriptRoot 'src/findings.ps1')
+$findings = Get-Findings $graph $gitStats $changes $cfg
+$findingsJson = ConvertTo-Json @($findings) -Depth 10 -Compress
+$data = '{"meta":' + $metaJson + ',"findings":' + $findingsJson + ',"graph":' + $graphJson + '}'
 [IO.File]::WriteAllText((Join-Path $OutDir 'graph.json'), $data)
 
 $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'src/viewer.html'))
@@ -297,6 +301,21 @@ Add
 Add "Commit ``$commit`` ($commitDate), generated $($meta.generatedAt) from ``$($meta.config)``."
 Add "Syntax-only analysis of constructor dependencies and calls; tokens are characters / 4."
 Add
+Add '## Findings'
+Add
+foreach ($f in $findings) {
+    Add "### $($f.title)"
+    Add
+    Add $f.text
+    Add
+    if ($f.why) { Add "*Why it matters:* $($f.why)"; Add }
+    if ($f.rows.Count) {
+        Add ('| ' + ($f.columns -join ' | ') + ' |')
+        Add ('|---' * $f.columns.Count + '|')
+        foreach ($r in $f.rows) { Add ('| ' + (($r.cells | ForEach-Object { "$_".Replace('|', '\|') }) -join ' | ') + ' |') }
+        Add
+    }
+}
 Add '## Totals'
 Add
 Add '| Measure | Value |'
@@ -315,22 +334,22 @@ $entries = @($graph.entries)
 if ($entries.Count -gt 0) {
     Add '## Context cost per entry point'
     Add
-    Add 'A = methods reached plus the types they use; B = whole files on the call path; C = whole files reachable through constructor dependencies.'
+    Add '*Needed* (A) = the methods the entry point runs, plus the types they use. *Opened* (B) = the whole files on its call path: what you read to follow it. *Reachable* (C) = the whole files reachable through constructor dependencies.'
     Add
-    Add '| Tokens | Median | p90 | Max |'
+    Add '| Tokens | Typical (median) | Worst 10% (p90) | Largest |'
     Add '|---|---|---|---|'
     foreach ($k in 'a', 'b', 'c') {
         $st = Get-Stats ($entries | ForEach-Object { $_.$k.tokens })
-        Add "| $($k.ToUpper()) | $($st.median) | $($st.p90) | $($st.max) |"
+        Add "| $(@{ a = 'Needed (A)'; b = 'Opened (B)'; c = 'Reachable (C)' }[$k]) | $($st.median) | $($st.p90) | $($st.max) |"
     }
     $st = Get-Stats ($entries | ForEach-Object depth)
     Add "| Call depth | $($st.median) | $($st.p90) | $($st.max) |"
     $st = Get-Stats ($entries | ForEach-Object { $_.modules.Count })
     Add "| Modules on the call path | $($st.median) | $($st.p90) | $($st.max) |"
     Add
-    Add '### Most expensive entry points (B)'
+    Add '### Most expensive entry points (by Opened)'
     Add
-    Add '| Entry point | Module | A | B | C | Depth | Classes | Modules on path |'
+    Add '| Entry point | Module | Needed | Opened | Reachable | Depth | Classes | Modules on path |'
     Add '|---|---|---|---|---|---|---|---|'
     foreach ($e in ($entries | Sort-Object { $_.b.tokens } -Descending | Select-Object -First 20)) {
         Add "| $($e.id) | $(ModName $e.module) | $($e.a.tokens) | $($e.b.tokens) | $($e.c.tokens) | $($e.depth) | $($e.classes) | $($e.modules.Count) |"
@@ -366,7 +385,7 @@ if ($gitStats) {
     Add
     Add "$($gitStats.changes) merged changes. Production excludes paths matching ``$($cfg.git.testPathPattern)``."
     Add
-    Add '| Per change | Median | p90 | Max |'
+    Add '| Per change | Typical (median) | Worst 10% (p90) | Largest |'
     Add '|---|---|---|---|'
     Add "| Files | $($gitStats.files.median) | $($gitStats.files.p90) | $($gitStats.files.max) |"
     Add "| Projects | $($gitStats.projects.median) | $($gitStats.projects.p90) | $($gitStats.projects.max) |"
