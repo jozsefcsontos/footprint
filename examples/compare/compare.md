@@ -1,7 +1,7 @@
 # Footprint comparison: Shop, layered vs. Shop, vertical slices
 
-- **Before:** Shop, layered (commit `c84dae6`)
-- **After:** Shop, vertical slices (commit `c84dae6`)
+- **Before:** Shop, layered (commit `048d209`)
+- **After:** Shop, vertical slices (commit `048d209`)
 
 | Metric | Shop, layered | Shop, vertical slices | Change |
 |---|---:|---:|---:|

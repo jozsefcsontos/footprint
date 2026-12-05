@@ -4,7 +4,7 @@
 #:package Microsoft.CodeAnalysis.CSharp.Workspaces@5.6.0
 #:package Microsoft.CodeAnalysis.AnalyzerUtilities@5.6.0
 
-// Footprint 1.1.0 — how much code you have to read to change one thing, plus standard C# code metrics.
+// Footprint 1.1.1 — how much code you have to read to change one thing, plus standard C# code metrics.
 // Uses Roslyn MSBuildWorkspace / SemanticModel for exact dependencies, call trees and the context cost of each
 // entry point (Needed / Opened / Reachable), and Microsoft's CodeAnalysisMetricData for Visual Studio Code Metrics.
 //
@@ -332,7 +332,7 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
     {
         if (string.IsNullOrEmpty(fullPath)) return false;
         var rel = RelPath(fullPath);
-        if (rel.StartsWith("../", StringComparison.Ordinal)) return false;
+        if (rel == ".." || rel.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(rel)) return false;
         if (Regex.IsMatch(rel, "(^|/)(bin|obj|node_modules)/", RegexOptions.IgnoreCase)) return false;
         if (include.Count > 0 && !include.Any(r => r.IsMatch(rel))) return false;
         if (exclude.Any(r => r.IsMatch(rel))) return false;
@@ -455,6 +455,8 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
         }
         else
         {
+            if (solutionPath != null)
+                Warn($"Solution file not found: {solutionPath}. Loading discovered .csproj files instead.");
             if (selectedCsprojs.Count == 0)
                 throw new InvalidOperationException($"No C# projects matching include/exclude rules were found under {root}");
 
@@ -834,7 +836,23 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
         foreach (var fm in fileMetrics.Values)
         {
             var owner = types.Values.FirstOrDefault(t => t.Files.Contains(fm.Path));
-            if (owner != null) fm.Module = owner.Module;
+            if (owner != null)
+            {
+                fm.Module = owner.Module;
+            }
+            else
+            {
+                foreach (var r in moduleRules)
+                {
+                    if (r.Name == null && r.Namespace == null
+                        && Match(r.Project, fm.Project)
+                        && Match(r.Path, fm.Path))
+                    {
+                        fm.Module = r.Module;
+                        break;
+                    }
+                }
+            }
         }
     }
 
@@ -1456,16 +1474,31 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
         var modsInCycle = new HashSet<string>(moduleCycles.SelectMany(c => c), StringComparer.Ordinal);
 
         // Module metrics (exact VS rollups + Robert C. Martin Ca, Ce, Instability)
-        var allModuleIds = modules.Select(m => m.Id).ToList();
-        if (types.Values.Any(t => t.Module == "unassigned")) allModuleIds.Add("unassigned");
-        var modNameMap = modules.ToDictionary(m => m.Id, m => m.Name, StringComparer.Ordinal);
-        modNameMap["unassigned"] = "Unassigned";
+        var modNameMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var allModuleIds = new List<string>();
+        var seenModIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (id, name) in modules)
+        {
+            modNameMap[id] = name;
+            if (seenModIds.Add(id)) allModuleIds.Add(id);
+        }
+        foreach (var mid in types.Values.Select(t => t.Module).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal))
+        {
+            if (mid != "unassigned" && seenModIds.Add(mid))
+            {
+                allModuleIds.Add(mid);
+                modNameMap.TryAdd(mid, mid);
+            }
+        }
+        if (types.Values.Any(t => t.Module == "unassigned") && seenModIds.Add("unassigned"))
+            allModuleIds.Add("unassigned");
+        modNameMap.TryAdd("unassigned", "Unassigned");
 
         var moduleMetrics = new List<object>();
         foreach (var mid in allModuleIds)
         {
             var mTypes = types.Values.Where(t => t.Module == mid).ToList();
-            var mMethods = allMethods.Where(m => m.Module == mid).ToList();
+            var mMethods = allMethods.Where(m => m.Module == mid && m.Kind is "method" or "ctor").ToList();
             var caClasses = modEdges.Where(e => e.To.Module == mid && e.From.Module != mid).Select(e => e.From).Distinct().Count();
             var ceClasses = modEdges.Where(e => e.From.Module == mid && e.To.Module != mid).Select(e => e.To).Distinct().Count();
             var crossOut = modEdges.Where(e => e.From.Module == mid && e.To.Module != mid && !sharedModules.Contains(e.To.Module)).Count();

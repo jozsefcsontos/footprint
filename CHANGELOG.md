@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-05
+
+### Fixed
+
+- Viewer: fixed a runtime crash in **Code Metrics** (`showTypeDetail`) on any class with dependencies, and restored implementation details in **Dependencies** (`showEdgeDetail`).
+- Viewer: fixed layered module graph arrow routing for same-layer and shared-module back edges, cleared the detail box when unfocusing a node, deduplicated shared back-edge target names, disambiguated same-commit comparisons, and added a fallback message when opening `src/viewer.html` directly.
+- Wrapper (`footprint.ps1`): made `git` optional when missing from `PATH` or when a repository has no commits, gave `-Model` priority over config `charsPerToken`, defaulted missing `root` to `.`, normalized renamed git paths (`src/{Sub => }/Foo.cs`), guarded missing `git.since` and empty PR stats in `-Compare`, and added `ConsumeAsync` to starter config message handlers.
+- Analyzer (`src/Footprint.cs`): excluded properties from module method counts so module sums match `totals.methods`, handled undeclared or duplicate module IDs safely, rejected rooted cross-drive relative paths, warned when a configured `solution` file is missing, and matched type-less files against project/path module rules.
+- Removed duplicated sections in `README.md` and restored the `dispatchMethods` / `handlerMethods` regex defaults.
+- Regenerated `examples/` reports and added regression checks in `tests/run.ps1`.
+
 ## [1.1.0] - 2026-12-05
 
 ### Added
@@ -136,7 +147,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Output per snapshot: `graph.json`, `report.md`, and `index.html`, a local viewer with no server and light and dark modes.
 - `-Init`: writes a starter config. It classifies projects, maps one module per project, detects entry points and the git merge convention, and writes notes.
 
-[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/jozsefcsontos/footprint/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/jozsefcsontos/footprint/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/jozsefcsontos/footprint/compare/v0.4.0...v1.0.0
 [0.4.0]: https://github.com/jozsefcsontos/footprint/compare/v0.3.0...v0.4.0

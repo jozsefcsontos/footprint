@@ -1,6 +1,6 @@
 # Footprint: Shop, layered
 
-Commit `c84dae6` (2026-12-05), generated 2026-12-05 23:18 by [Footprint 1.1.0](https://github.com/jozsefcsontos/footprint) from `layered.json`.
+Commit `048d209` (2026-12-05), generated 2026-12-05 23:50 by [Footprint 1.1.1](https://github.com/jozsefcsontos/footprint) from `layered.json`.
 Code metrics: Roslyn `CodeAnalysisMetricData` (Visual Studio formulas). Tokens: estimated for Claude Opus 5.5 at 3.1 characters per token.
 
 ## Summary
@@ -89,10 +89,10 @@ The overall Maintainability Index in the summary is the average of the assemblie
 
 | Module | Types | Methods | MI | CC | Max Method CC | Coupling | Ca | Ce | Instability | Crossings Out | Cycle |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| Catalog | 9 | 38 | 92 | 64 | 10 | 43 | 2 | 7 | 0.78 | 2 | Yes |
-| Ordering | 23 | 76 | 93 | 123 | 7 | 60 | 2 | 7 | 0.78 | 3 | Yes |
-| Customers | 8 | 28 | 91 | 48 | 8 | 43 | 2 | 5 | 0.71 | 1 | Yes |
-| Shared *(shared)* | 21 | 54 | 91 | 64 | 3 | 53 | 8 | 0 | 0.00 | 0 | No |
+| Catalog | 9 | 31 | 92 | 64 | 10 | 43 | 2 | 7 | 0.78 | 2 | Yes |
+| Ordering | 23 | 58 | 93 | 123 | 7 | 60 | 2 | 7 | 0.78 | 3 | Yes |
+| Customers | 8 | 23 | 91 | 48 | 8 | 43 | 2 | 5 | 0.71 | 1 | Yes |
+| Shared *(shared)* | 21 | 49 | 91 | 64 | 3 | 53 | 8 | 0 | 0.00 | 0 | No |
 
 ## Lowest Maintainability Index (Methods)
 

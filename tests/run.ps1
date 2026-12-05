@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
-    Runs footprint.ps1 (1.1.0) on tests/shop and examples/ and verifies the context cost per entry point
+    Runs footprint.ps1 (1.1.1) on tests/shop and examples/ and verifies the context cost per entry point
     (Needed / Opened / Reachable, lines and tokens), Visual Studio Code Metrics, semantic dependencies, cycle
     detection, call trees, compile-error reporting, git churn/PR spread, -Repo, -Compare and -ListModels.
 
@@ -93,7 +93,7 @@ try {
         Check "$f written" (Test-Path (Join-Path $out $f)) $true
     }
     $version = [regex]::Match((Get-Content (Join-Path $repo 'footprint.ps1') -Raw), "\`$FootprintVersion = '([^']+)'").Groups[1].Value
-    Check 'version is 1.1.0' $version '1.1.0'
+    Check 'version is 1.1.1' $version '1.1.1'
     Check 'version in graph.json' $meta.version $version
     Check 'version in report.md' ($md.Contains("by [Footprint $version](https://github.com/jozsefcsontos/footprint)")) $true
     Check 'report.md has the context cost section in plain words' ($md.Contains('## How much code do you have to read to change one thing?') -and $md.Contains('| Code it runs |') -and $md.Contains('| Code it depends on |') -and -not ($md -match 'Needed|Reachable')) $true
@@ -128,6 +128,7 @@ try {
     Check 'CC > 0' ($t.cc -gt 0) $true
     Check 'sourceLines > executableLines > 0' ($t.sourceLines -gt $t.executableLines -and $t.executableLines -gt 0) $true
     Check 'assemblies count' @($g.assemblies).Count 5
+    Check 'module method counts sum to totals.methods' (($g.modules | Measure-Object methods -Sum).Sum) $t.methods
 
     # --- per-type exact VS metrics & semantic dependencies ---
     $type = @{}
@@ -322,6 +323,7 @@ try {
     Check 'examples: slices has lower max class coupling than layered' ($V.totals.maxCoupling -lt $L.totals.maxCoupling) $true
     Check 'examples: no absolute root in metadata' $example.slices.meta.root '.'
     Check 'examples: both compile' "$($L.totals.compileErrors) $($V.totals.compileErrors)" '0 0'
+    Check 'examples: module method counts sum to totals.methods' "$(($L.modules | Measure-Object methods -Sum).Sum) $(($V.modules | Measure-Object methods -Sum).Sum)" "$($L.totals.methods) $($V.totals.methods)"
     Check 'examples: tokens estimated for Claude Opus 5.5' "$($example.layered.meta.tokens.model)|$($example.layered.meta.tokens.charsPerToken)" 'claude-opus-5-5|3.1'
     $cpp = $V.entries | Where-Object id -eq 'ChangeProductPriceEndpoint'
     CheckSet 'examples: Needed data types follow var and lambdas, and leave out the injected ShopStore' $cpp.refs @(
@@ -343,6 +345,15 @@ try {
     Check 'tokens: an unknown model stops the run' ($LASTEXITCODE -ne 0) $true
     $modelsOut = (pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -ListModels 2>&1) -join "`n"
     Check '-ListModels: includes Claude, OpenAI and Gemini models' ($modelsOut.Contains('claude-opus-5-5') -and $modelsOut.Contains('gpt-5') -and $modelsOut.Contains('gemini-2.5-pro')) $true
+    # -Model overrides charsPerToken in the config
+    $cptCfg = Join-Path $work 'shop-cpt.json'
+    $shopJsonObj = Get-Content (Join-Path $work 'shop.json') -Raw | ConvertFrom-Json
+    $shopJsonObj | Add-Member -NotePropertyName charsPerToken -NotePropertyValue 3.5
+    [IO.File]::WriteAllText($cptCfg, ($shopJsonObj | ConvertTo-Json -Depth 10))
+    $outOverride = Join-Path $work 'out-model-override'
+    $null = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config $cptCfg -OutDir $outOverride -Model gpt-5 2>&1
+    $withOverride = Get-Content (Join-Path $outOverride 'graph.json') -Raw | ConvertFrom-Json -Depth 64
+    Check 'tokens: -Model overrides charsPerToken from config' "$($withOverride.meta.tokens.model)|$($withOverride.meta.tokens.charsPerToken)" 'gpt-5|4'
 
     # --- -Repo one-command flow, on code that no longer compiles ---
     [IO.File]::WriteAllText((Join-Path $shop 'src/Shop.Catalog/Broken.cs'), "namespace Shop.Catalog;`npublic class Broken { public void Go() => new MissingType().Run(); }`n")
@@ -369,6 +380,9 @@ try {
     Check '-Compare: writes compare.md and comparison index.html' ((Test-Path (Join-Path $cmpDir 'compare.md')) -and (Test-Path (Join-Path $cmpDir 'index.html'))) $true
     $cmpHtml = Get-Content (Join-Path $cmpDir 'index.html') -Raw
     Check 'viewer: has a Guide tab and no tooltips' ($cmpHtml.Contains("['guide', 'Guide']") -and $cmpHtml.Contains('id="guide-cost"') -and -not $cmpHtml.Contains('data-tip')) $true
+    $typeDetailFn = [regex]::Match($cmpHtml, 'function showTypeDetail\(t\) \{[\s\S]*?\n    \}').Value
+    $edgeDetailFn = [regex]::Match($cmpHtml, 'function showEdgeDetail\(r, c\) \{[\s\S]*?\n    \}').Value
+    Check 'viewer: showTypeDetail uses e.via (not e.impls) and showEdgeDetail uses e.impls' ($typeDetailFn.Contains('e.via') -and -not $typeDetailFn.Contains('e.impls') -and $edgeDetailFn.Contains('e.impls.length')) $true
     Check '-Compare: embeds both snapshots in index.html' (-not $cmpHtml.Contains('/*__COMPARE__*/null') -and $cmpHtml.Contains('Shop, layered') -and $cmpHtml.Contains('Shop, vertical slices')) $true
 }
 finally {

@@ -52,7 +52,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # shown in the viewer and report.md, and written to graph.json; keep it in step with CHANGELOG.md
-$FootprintVersion = '1.1.0'
+$FootprintVersion = '1.1.1'
 $FootprintUrl = 'https://github.com/jozsefcsontos/footprint'
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -185,7 +185,7 @@ function Compare-Snapshots([string]$BeforePath, [string]$AfterPath, [string]$Tar
         }
     }
 
-    if ($B.meta.git -and $A.meta.git) {
+    if ($B.meta.git -and $A.meta.git -and $B.meta.git.prodProjects -and $A.meta.git.prodProjects) {
         & $add "| Merged PRs: production projects (median) | $(N $B.meta.git.prodProjects.median) | $(N $A.meta.git.prodProjects.median) | $(& $delta $B.meta.git.prodProjects.median $A.meta.git.prodProjects.median) |"
         & $add "| Merged PRs: production files (median) | $(N $B.meta.git.prodFiles.median) | $(N $A.meta.git.prodFiles.median) | $(& $delta $B.meta.git.prodFiles.median $A.meta.git.prodFiles.median) |"
     }
@@ -314,11 +314,12 @@ function New-StarterConfig([string]$RepoRoot, [string]$ConfigName, [string]$Path
     if ($n) { $entries.Add([ordered]@{ kind = 'hosted service'; baseList = '\b(BackgroundService|IHostedService)\b'; methods = '.*'; nonPublic = $true; granularity = 'class' }); $notes.Add("Hosted services: $n files.") }
     $handlerBase = '\b(IConsumer|INotificationHandler|IRequestHandler|IHandleMessages|I\w*EventHandler)\b'
     $n = Count-Matches (':\s*[^{]*' + $handlerBase)
-    if ($n) { $entries.Add([ordered]@{ kind = 'message handler'; baseList = $handlerBase; methods = '^(Handle|HandleAsync|OnHandle|Consume)$'; granularity = 'class' }); $notes.Add("Message and event handlers: $n files.") }
+    if ($n) { $entries.Add([ordered]@{ kind = 'message handler'; baseList = $handlerBase; methods = '^(Handle|HandleAsync|OnHandle|Consume|ConsumeAsync)$'; granularity = 'class' }); $notes.Add("Message and event handlers: $n files.") }
     if ($entries.Count -eq 0) { $notes.Add('No entry points detected: add rules to "entryPoints".') }
 
     $git = $null
-    if ($null -ne (git -C $repo rev-parse --git-dir 2>$null)) {
+    $hasGitCmd = $null -ne (Get-Command git -ErrorAction SilentlyContinue)
+    if ($hasGitCmd -and $null -ne (git -C $repo rev-parse --verify HEAD 2>$null) -and $LASTEXITCODE -eq 0) {
         $subjects = @(git -C $repo log --first-parent -n 200 --format=%s)
         $pattern = $null
         foreach ($candidate in '^Merged PR \d+', '^Merge pull request #', '\(#\d+\)$', '^Merge branch ') {
@@ -387,7 +388,8 @@ if (-not $Config) {
 
 $configPath = (Resolve-Path $Config).Path
 $cfg = Get-Content $configPath -Raw | ConvertFrom-Json
-$root = [IO.Path]::GetFullPath($cfg.root, (Split-Path $configPath))
+$cfgRoot = if ($cfg.root) { $cfg.root } else { '.' }
+$root = [IO.Path]::GetFullPath($cfgRoot, (Split-Path $configPath))
 
 # --- tokens: which model they are estimated for ---
 $modelId = if ($Model) { $Model } else { $cfg.model }
@@ -399,7 +401,10 @@ if ($modelId) {
     $mi = $Models[$modelId]
     $tokens.model = $mi.id; $tokens.modelName = $mi.name; $tokens.context = $mi.context; $tokens.charsPerToken = $mi.charsPerToken
 }
-if ($cfg.charsPerToken) { $tokens.charsPerToken = [double]$cfg.charsPerToken }
+if (-not $Model -and $cfg.charsPerToken) {
+    if ([double]$cfg.charsPerToken -le 0) { throw "charsPerToken must be greater than 0." }
+    $tokens.charsPerToken = [double]$cfg.charsPerToken
+}
 $cpt = [string]::Format($Inv, '{0:0.##}', $tokens.charsPerToken)
 $tokens.note = if ($tokens.model) { "estimated for $($tokens.modelName) at $cpt characters per token" } else { "estimated at $cpt characters per token" }
 
@@ -442,7 +447,8 @@ if ($t.compileErrors -gt 0) {
 if (@($graph.warnings).Count -gt 0) { Write-Host "  Workspace warnings: $(@($graph.warnings).Count) (see graph.json)" }
 
 # --- git: commit identity, PR spread, and per-file churn hotspots ---
-$isGit = $null -ne (git -C $root rev-parse --git-dir 2>$null)
+$hasGit = $null -ne (Get-Command git -ErrorAction SilentlyContinue)
+$isGit = $hasGit -and $null -ne (git -C $root rev-parse --verify HEAD 2>$null) -and $LASTEXITCODE -eq 0
 $commit = if ($isGit) { git -C $root rev-parse --short HEAD } else { 'n/a' }
 $commitDate = if ($isGit) { git -C $root log -1 --format=%ad --date=short } else { $null }
 
@@ -478,8 +484,11 @@ if ($isGit -and $cfg.git) {
     git -C $root ls-tree -r --full-tree --name-only HEAD | ForEach-Object { Add-ProjectPath $_ }
 
     # 1. Merged changes / PR spread
+    $gitChangesArgs = @('-C', $root, 'log', '--first-parent', '-m')
+    if ($since) { $gitChangesArgs += "--since=$since" }
+    $gitChangesArgs += @('--numstat', '--format=@@@%h|%ad|%s', '--date=short', 'HEAD')
     $current = $null
-    $lines = git -C $root log --first-parent -m --since=$since --numstat --format='@@@%h|%ad|%s' --date=short HEAD
+    $lines = git @gitChangesArgs
     foreach ($line in $lines) {
         if ($line.StartsWith('@@@')) {
             $p = $line.Substring(3).Split('|', 3)
@@ -491,7 +500,7 @@ if ($isGit -and $cfg.git) {
         $parts = $line -split "`t"
         if ($parts.Count -lt 3) { continue }
         $path = $parts[2]
-        if ($path -match '=>') { $path = ($path -replace '\{[^}]*=> ([^}]*)\}', '$1') -replace '^.* => ', '' }
+        if ($path -match '=>') { $path = ((($path -replace '\{[^}]*=> ([^}]*)\}', '$1') -replace '^.* => ', '') -replace '//+', '/').TrimStart('/') }
         $current.files.Add($path)
         Add-ProjectPath $path
         if ($parts[0] -match '^\d+$') { $current.lines += [int]$parts[0] + [int]$parts[1] }
@@ -510,7 +519,10 @@ if ($isGit -and $cfg.git) {
     # 2. Per-file code churn (combined with complexity for standard Refactoring Hotspots)
     $churnCommits = @{}
     $churnLines = @{}
-    $churnLog = git -C $root log --no-merges --since=$since --numstat --format='@@@%h' HEAD
+    $gitChurnArgs = @('-C', $root, 'log', '--no-merges')
+    if ($since) { $gitChurnArgs += "--since=$since" }
+    $gitChurnArgs += @('--numstat', '--format=@@@%h', 'HEAD')
+    $churnLog = git @gitChurnArgs
     $seenInCommit = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($line in $churnLog) {
         if ($line.StartsWith('@@@')) { $seenInCommit.Clear(); continue }
@@ -518,7 +530,7 @@ if ($isGit -and $cfg.git) {
         $parts = $line -split "`t"
         if ($parts.Count -lt 3) { continue }
         $p = $parts[2]
-        if ($p -match '=>') { $p = ($p -replace '\{[^}]*=> ([^}]*)\}', '$1') -replace '^.* => ', '' }
+        if ($p -match '=>') { $p = ((($p -replace '\{[^}]*=> ([^}]*)\}', '$1') -replace '^.* => ', '') -replace '//+', '/').TrimStart('/') }
         if ($rootPrefix) {
             if (-not $p.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
             $p = $p.Substring($rootPrefix.Length)
@@ -603,7 +615,8 @@ function Add([string]$s = '') { [void]$sb.AppendLine($s) }
 
 Add "# Footprint: $($cfg.name)"
 Add
-Add "Commit ``$commit`` ($commitDate), generated $($meta.generatedAt) by [Footprint $FootprintVersion]($FootprintUrl) from ``$($meta.config)``."
+$commitDateNote = if ($commitDate) { " ($commitDate)" } else { '' }
+Add "Commit ``$commit``$commitDateNote, generated $($meta.generatedAt) by [Footprint $FootprintVersion]($FootprintUrl) from ``$($meta.config)``."
 Add "Code metrics: Roslyn ``CodeAnalysisMetricData`` (Visual Studio formulas). Tokens: $($tokens.note)."
 Add
 

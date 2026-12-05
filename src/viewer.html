@@ -292,6 +292,11 @@
 <script>const DATA = /*__DATA__*/null; const COMPARE = /*__COMPARE__*/null;</script>
 <script>
 (function () {
+  if (!DATA || !DATA.graph || !DATA.meta) {
+    document.getElementById('title').textContent = 'Footprint';
+    document.getElementById('subtitle').textContent = 'This is the viewer template. Run footprint.ps1 to generate a snapshot index.html.';
+    return;
+  }
   const G = DATA.graph, M = DATA.meta;
   let BASE = COMPARE || null;
   let CURR = DATA;
@@ -317,10 +322,10 @@
     const run = Math.min(100, 100 * c.needed.lines / Math.max(1, c.opened.lines));
     const ratio = c.needed.lines > 0 ? c.opened.lines / c.needed.lines : 0;
     const share = G.totals && G.totals.lines ? 100 * c.reachable.lines / G.totals.lines : null;
-    const pct = v => v >= 10 ? Math.round(v) + '%' : v >= 1 ? v.toFixed(1).replace(/.0$/, '') + '%' : 'under 1%';
+    const pct = v => v >= 10 ? Math.round(v) + '%' : v >= 1 ? v.toFixed(1).replace(/\.0$/, '') + '%' : 'under 1%';
     return `<div class="cost-row"><span>${COST.opened}</span><span class="trk read"><span class="fl" style="width:${run.toFixed(1)}%"></span></span>
         <span class="num"><b>${plural(c.opened.lines, 'line')}</b>${c.opened.files != null ? ` in ${plural(c.opened.files, 'file')}` : ''} · ${fmt(c.opened.tokens)} tokens</span></div>
-      <div class="cost-key"><span class="sw run"></span><span>${COST.needed}: <b>${plural(c.needed.lines, 'line')}</b>${ratio >= 1.05 ? `, 1 in ${ratio < 10 ? ratio.toFixed(1).replace(/.0$/, '') : Math.round(ratio)} of the lines you read` : ''}</span>
+      <div class="cost-key"><span class="sw run"></span><span>${COST.needed}: <b>${plural(c.needed.lines, 'line')}</b>${ratio >= 1.05 ? `, 1 in ${ratio < 10 ? ratio.toFixed(1).replace(/\.0$/, '') : Math.round(ratio)} of the lines you read` : ''}</span>
         <span class="sw rest"></span><span>read but not run: ${plural(Math.max(0, c.opened.lines - c.needed.lines), 'line')}</span></div>
       <div class="cost-deps">${COST.reachable}: <b>${plural(c.reachable.lines, 'line')}</b>${c.reachable.files != null ? ` in ${plural(c.reachable.files, 'file')}` : ''} · ${fmt(c.reachable.tokens)} tokens${share != null ? ` · ${pct(share)} of the codebase` : ''}</div>`;
   };
@@ -460,7 +465,11 @@
     if (!BASE) { el.innerHTML = ''; return; }
     const bM = BASE.meta || {}, aM = CURR.meta || {}, bT = BASE.graph.totals, aT = CURR.graph.totals;
     let bName = bM.name || 'Before', aName = aM.name || 'After';
-    if (bName === aName) { bName += ` (${bM.commit || 'before'})`; aName += ` (${aM.commit || 'after'})`; }
+    if (bName === aName) {
+      const sameCommit = (bM.commit || '') === (aM.commit || '');
+      bName += sameCommit ? ` (${bM.commit || 'before'}, ${bM.generatedAt || 'before'})` : ` (${bM.commit || 'before'})`;
+      aName += sameCommit ? ` (${aM.commit || 'after'}, ${aM.generatedAt || 'after'})` : ` (${aM.commit || 'after'})`;
+    }
 
     const deltaBadge = (bv, av, lowerBetter = true, dec = 0) => {
       const d = av - bv;
@@ -759,7 +768,7 @@
       const linkItem = (id, e) => {
         const target = typesById[id];
         const btn = target ? `<button class="link-btn code" data-open-type="${esc(id)}">${esc(target.name)}</button>` : `<span class="code">${esc(short(id))}</span>`;
-        return `<li>${btn} ${target ? modTag(target.module) : ''}${e.impls.length ? ` <span class="sub">implemented by ${e.impls.map(i => esc((typesById[i]?.name || short(i)) + (modOf(i) !== c ? ` (${modName[modOf(i)] || modOf(i)})` : ''))).join(', ')}</span>` : ''}${e.kind !== 'ctor' ? ` <span class="sub">(${esc(e.kind)})</span>` : ''}</li>`;
+        return `<li>${btn} ${target ? modTag(target.module) : ''}${e.via ? ` <span class="sub">via ${esc(short(e.via))}</span>` : ''}${e.kind !== 'ctor' ? ` <span class="sub">(${esc(e.kind)})</span>` : ''}</li>`;
       };
       $('#md').innerHTML = `<h3>${esc(t.name)}</h3>
         <div class="sub">${esc(t.kind)} · ${modTag(t.module)} · ${esc(t.project)}</div>
@@ -839,6 +848,7 @@
           }
         };
       } else if (mode === 'classes') {
+        $('#mt').onclick = null;
         const rows = (G.types || []).filter(t => (!mod || t.module === mod) && (!q || t.name.toLowerCase().includes(q) || t.id.toLowerCase().includes(q)) && matchesHealth(t, health, false));
         $('#mc').textContent = `${rows.length} of ${G.types.length} types`;
         makeTable($('#mt'), [
@@ -852,6 +862,7 @@
         ], rows, { sort: 'mi', dir: 1, onRow: showTypeDetail });
         const first = $('#mt tr.row'); if (first) first.click();
       } else {
+        $('#mt').onclick = null;
         const rows = (G.methods || []).filter(m => (!mod || m.module === mod) && (!q || m.name.toLowerCase().includes(q) || m.typeName.toLowerCase().includes(q)) && matchesHealth(m, health, true));
         $('#mc').textContent = `${rows.length} of ${G.methods.length} methods`;
         makeTable($('#mt'), [
@@ -959,16 +970,18 @@
       const idx = Object.fromEntries(seq.map((n, i) => [n, i]));
       E.forEach(e => { e.up = idx[e.r] > idx[e.c]; });
 
-      // 2. layers: longest path along the downward dependencies
+      // 2. layers: longest path along the downward dependencies (ignoring shared -> non-shared back edges)
       const layer = {};
-      seq.forEach(n => { layer[n] = 0; E.forEach(e => { if (!e.up && e.c === n) layer[n] = Math.max(layer[n], layer[e.r] + 1); }); });
+      seq.forEach(n => { layer[n] = 0; E.forEach(e => { if (!e.up && !(modShared[e.r] && !modShared[e.c]) && e.c === n) layer[n] = Math.max(layer[n], layer[e.r] + 1); }); });
       const nLayers = Math.max(...ids.map(n => layer[n])) + 1;
       const rows = Array.from({ length: nLayers }, (_, L) => seq.filter(n => layer[n] === L));
 
       // 3. an arrow that spans several layers passes through a waypoint in each layer between, so it goes around boxes
       const isWp = n => n.startsWith('\u0000');
       E.forEach((e, i) => {
-        const top = e.up ? e.c : e.r, bottom = e.up ? e.r : e.c; // the upper and lower end, whatever the direction
+        e.flat = layer[e.r] === layer[e.c];
+        e.visUp = layer[e.r] > layer[e.c];
+        const top = e.visUp ? e.c : e.r, bottom = e.visUp ? e.r : e.c; // the upper and lower end, whatever the direction
         e.chain = [top];
         for (let L = layer[top] + 1; L < layer[bottom]; L++) { const wp = '\u0000' + i + ':' + L; rows[L].push(wp); layer[wp] = L; e.chain.push(wp); }
         e.chain.push(bottom);
@@ -1024,7 +1037,7 @@
       const ports = {}; // `${edgeIndex}:top|bottom` -> x
       ids.forEach(n => {
         ['top', 'bottom'].forEach(side => {
-          const at = E.map((e, i) => ({ e, i })).filter(({ e }) => side === 'bottom' ? e.chain[0] === n : e.chain[e.chain.length - 1] === n);
+          const at = E.map((e, i) => ({ e, i })).filter(({ e }) => !e.flat && (side === 'bottom' ? e.chain[0] === n : e.chain[e.chain.length - 1] === n));
           const next = ({ e }) => pos[side === 'bottom' ? e.chain[1] : e.chain[e.chain.length - 2]].x;
           at.sort((a, b) => next(a) - next(b));
           at.forEach(({ i }, k) => { ports[i + ':' + side] = pos[n].x + (at.length === 1 ? 0 : (k / (at.length - 1) - 0.5) * pos[n].w * 0.7); });
@@ -1034,27 +1047,36 @@
       const maxV = Math.max(...E.map(e => e.v));
       const edgesSvg = [], lblSvg = [];
       E.forEach((e, i) => {
-        // points from the upper box's bottom, through the waypoints, to the lower box's top
-        const pts = e.chain.map((n, k) => {
-          if (k === 0) return { x: ports[i + ':bottom'], y: pos[n].y + NH / 2 };
-          if (k === e.chain.length - 1) return { x: ports[i + ':top'], y: pos[n].y - NH / 2 };
-          return { x: pos[n].x, y: pos[n].y };
-        });
-        if (e.up) { pts.reverse(); pts[pts.length - 1].y += 4; } else pts[pts.length - 1].y -= 4;
-        let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
-        for (let k = 1; k < pts.length; k++) {
-          const a = pts[k - 1], b = pts[k], dy = (b.y - a.y) * 0.5;
-          d += ` C${a.x.toFixed(1)},${(a.y + dy).toFixed(1)} ${b.x.toFixed(1)},${(b.y - dy).toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`;
+        let d, mx, my;
+        if (e.flat) {
+          const x1 = pos[e.r].x, x2 = pos[e.c].x, yTop = pos[e.r].y - NH / 2;
+          const lift = Math.min(34, 16 + Math.abs(x2 - x1) * 0.06);
+          d = `M${x1.toFixed(1)},${yTop.toFixed(1)} C${x1.toFixed(1)},${(yTop - lift).toFixed(1)} ${x2.toFixed(1)},${(yTop - lift).toFixed(1)} ${x2.toFixed(1)},${(yTop - 4).toFixed(1)}`;
+          mx = (x1 + x2) / 2; my = yTop - lift * 0.75;
+        } else {
+          // points from the upper box's bottom, through the waypoints, to the lower box's top
+          const pts = e.chain.map((n, k) => {
+            if (k === 0) return { x: ports[i + ':bottom'], y: pos[n].y + NH / 2 };
+            if (k === e.chain.length - 1) return { x: ports[i + ':top'], y: pos[n].y - NH / 2 };
+            return { x: pos[n].x, y: pos[n].y };
+          });
+          if (e.visUp) { pts.reverse(); pts[pts.length - 1].y += 4; } else pts[pts.length - 1].y -= 4;
+          d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+          for (let k = 1; k < pts.length; k++) {
+            const a = pts[k - 1], b = pts[k], dy = (b.y - a.y) * 0.5;
+            d += ` C${a.x.toFixed(1)},${(a.y + dy).toFixed(1)} ${b.x.toFixed(1)},${(b.y - dy).toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`;
+          }
+          const k = Math.floor((pts.length - 1) / 2), a = pts[k], b = pts[k + 1];
+          mx = (a.x + b.x) / 2; my = (a.y + b.y) / 2;
         }
         // back: a shared module that uses a module that is not shared (shared code should not know about features)
         const isSh = modShared[e.c], isBack = !isSh && !!modShared[e.r], isCyc = !isSh && !isBack && cyclePair(e.r, e.c);
-        const cls = [isCyc ? 'cycle' : '', isSh ? 'shared' : '', isBack ? 'back' : '', e.up ? 'up' : ''].join(' ');
+        const cls = [isCyc ? 'cycle' : '', isSh ? 'shared' : '', isBack ? 'back' : '', (e.visUp || e.flat) ? 'up' : ''].join(' ');
         const sw = 1.2 + 3.3 * Math.sqrt(e.v / maxV);
         const mk = isCyc ? 'url(#arr-bad)' : isBack ? 'url(#arr-warn)' : (isSh ? 'url(#arr-muted)' : 'url(#arr)');
         const key = `data-er="${esc(e.r)}" data-ec="${esc(e.c)}"`;
         edgesSvg.push(`<path class="g-edge ${cls}" ${key} d="${d}" stroke-width="${sw.toFixed(1)}" marker-end="${mk}"/><path class="g-hit" ${key} d="${d}"/>`);
-        const k = Math.floor((pts.length - 1) / 2), a = pts[k], b = pts[k + 1];
-        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, lw = String(e.v).length * 7 + 10;
+        const lw = String(e.v).length * 7 + 10;
         lblSvg.push(`<g class="g-lbl" ${key}><rect x="${(mx - lw / 2).toFixed(1)}" y="${(my - 9).toFixed(1)}" width="${lw}" height="18" rx="4"/><text x="${mx.toFixed(1)}" y="${(my + 4).toFixed(1)}" text-anchor="middle">${e.v}</text></g>`);
       });
       const nodesSvg = ids.map(id => {
@@ -1074,7 +1096,7 @@
         ${edgesSvg.join('')}${nodesSvg.join('')}${lblSvg.join('')}
       </svg>`;
       const back = E.filter(e => modShared[e.r] && !modShared[e.c]);
-      return { svg, alone, upCount: E.filter(e => e.up && !(modShared[e.r] && !modShared[e.c])).length, back };
+      return { svg, alone, upCount: E.filter(e => (e.visUp || e.flat) && !(modShared[e.r] && !modShared[e.c])).length, back };
     }
 
     const maxCross = Math.max(1, ...graphModIds.flatMap(r => graphModIds.map(c => (r !== c && !modShared[c]) ? (G.matrix[r]?.[c] || 0) : 0)));
@@ -1115,7 +1137,7 @@
     el.innerHTML = `<h2>Module Dependency Graph${helpLink('deps')}</h2>
       <p class="hint">Read it top to bottom: each arrow points from a module to a module it uses. In a clean design every arrow points down.
         ${graph.upCount ? `<b>${plural(graph.upCount, 'dashed red arrow')} point${graph.upCount === 1 ? 's' : ''} up</b>: those dependencies close a cycle, so the modules involved can no longer change or be tested on their own.` : 'No arrow points up: there are no cycles between modules.'}
-        ${graph.back.length ? `<b>A shared module uses other modules</b> (orange): ${[...new Set(graph.back.map(e => e.r))].map(id => esc(modName[id] || id)).join(', ')} → ${graph.back.map(e => esc(modName[e.c] || e.c)).join(', ')}, ${plural(graph.back.reduce((s, e) => s + e.v, 0), 'class dependency')}. Shared code should not know about the modules that use it: through it, those modules depend on each other.` : ''}
+        ${graph.back.length ? `<b>A shared module uses other modules</b> (orange): ${[...new Set(graph.back.map(e => e.r))].map(id => esc(modName[id] || id)).join(', ')} → ${[...new Set(graph.back.map(e => e.c))].map(id => esc(modName[id] || id)).join(', ')}, ${plural(graph.back.reduce((s, e) => s + e.v, 0), 'class dependency')}. Shared code should not know about the modules that use it: through it, those modules depend on each other.` : ''}
         Click a module to see only its arrows and counts; click an arrow for the classes behind it.</p>
       <div class="svg-wrap" id="svg-box">${graph.svg}
         <div class="graph-legend">${legendLine('', 'uses (thicker = more class dependencies)')}${legendLine('cycle', 'part of a cycle')}${legendLine('cycle up', 'points up: closes a cycle')}${legendLine('shared', 'to a shared module')}${graph.back.length ? legendLine('back', 'a shared module using another module') : ''}</div>
@@ -1151,6 +1173,8 @@
         $('#matrix-detail').innerHTML = `<div class="matrix-detail"><h3>${esc(modName[id] || id)}</h3>
           <div class="grid-2" style="margin-top:4px"><div><b>Uses (${outs.length})</b><ul>${outs.map(x => item(id, x, x)).join('') || '<li class="sub">nothing</li>'}</ul></div>
           <div><b>Used by (${ins.length})</b><ul>${ins.map(x => item(x, id, x)).join('') || '<li class="sub">nothing</li>'}</ul></div></div></div>`;
+      } else if (r == null) {
+        $('#matrix-detail').innerHTML = '';
       }
     }
     $('#matrix-detail').addEventListener('click', ev => {
@@ -1166,7 +1190,7 @@
         if (e.kind === 'inherits' || modOf(e.from) !== r || modOf(t) !== c) return;
         const k = e.from + '|' + t;
         if (!dmap.has(k)) dmap.set(k, { from: e.from, to: t, kind: e.kind, impls: [] });
-        if (e.via) dmap.get(k).impls.push(e.to);
+        if (e.via && !dmap.get(k).impls.includes(e.to)) dmap.get(k).impls.push(e.to);
       });
       const deps = [...dmap.values()];
       const kindNote = r === c ? 'internal' : (modShared[c] ? 'shared module' : (cyclePair(r, c) ? 'part of module cycle' : 'cross-module'));
@@ -1174,7 +1198,7 @@
         <h3>${esc(modName[r])} → ${esc(modName[c])} <span class="sub">(${deps.length}, ${kindNote})</span></h3>
         <ul>${deps.map(e => {
           const ft = typesById[e.from], tt = typesById[e.to];
-          return `<li><button class="link-btn code" data-open-type="${esc(e.from)}">${esc(ft?.name || short(e.from))}</button> → <button class="link-btn code" data-open-type="${esc(e.to)}">${esc(tt?.name || short(e.to))}</button>${e.via ? ` <span class="sub">via ${esc(short(e.via))}</span>` : ''}${e.kind !== 'ctor' ? ` <span class="sub">(${esc(e.kind)})</span>` : ''}</li>`;
+          return `<li><button class="link-btn code" data-open-type="${esc(e.from)}">${esc(ft?.name || short(e.from))}</button> → <button class="link-btn code" data-open-type="${esc(e.to)}">${esc(tt?.name || short(e.to))}</button>${e.impls.length ? ` <span class="sub">implemented by ${e.impls.map(i => esc((typesById[i]?.name || short(i)) + (modOf(i) !== c ? ` (${modName[modOf(i)] || modOf(i)})` : ''))).join(', ')}</span>` : ''}${e.kind !== 'ctor' ? ` <span class="sub">(${esc(e.kind)})</span>` : ''}</li>`;
         }).join('')}</ul></div>`;
     }
 

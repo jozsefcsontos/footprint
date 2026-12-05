@@ -1,6 +1,6 @@
 # Footprint: Shop, vertical slices
 
-Commit `c84dae6` (2026-12-05), generated 2026-12-05 23:18 by [Footprint 1.1.0](https://github.com/jozsefcsontos/footprint) from `slices.json`.
+Commit `048d209` (2026-12-05), generated 2026-12-05 23:51 by [Footprint 1.1.1](https://github.com/jozsefcsontos/footprint) from `slices.json`.
 Code metrics: Roslyn `CodeAnalysisMetricData` (Visual Studio formulas). Tokens: estimated for Claude Opus 5.5 at 3.1 characters per token.
 
 ## Summary
@@ -90,7 +90,7 @@ The overall Maintainability Index in the summary is the average of the assemblie
 | Catalog | 14 | 19 | 83 | 42 | 10 | 38 | 0 | 4 | 1.00 | 0 | No |
 | Ordering | 20 | 33 | 86 | 64 | 9 | 52 | 0 | 4 | 1.00 | 0 | No |
 | Customers | 9 | 13 | 84 | 26 | 9 | 32 | 0 | 4 | 1.00 | 0 | No |
-| Shared *(shared)* | 15 | 47 | 92 | 92 | 10 | 37 | 15 | 0 | 0.00 | 0 | No |
+| Shared *(shared)* | 15 | 11 | 92 | 92 | 2 | 37 | 15 | 0 | 0.00 | 0 | No |
 
 ## Lowest Maintainability Index (Methods)
 
