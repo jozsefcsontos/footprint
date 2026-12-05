@@ -1,28 +1,35 @@
 # Footprint comparison: Shop, layered vs. Shop, vertical slices
 
-- **Before:** Shop, layered (commit `0549c7c`)
-- **After:** Shop, vertical slices (commit `0549c7c`)
+- **Before:** Shop, layered (commit `e241f97`)
+- **After:** Shop, vertical slices (commit `e241f97`)
 
-| Measure | Shop, layered | Shop, vertical slices | Change |
+| Metric | Shop, layered | Shop, vertical slices | Change |
 |---|---:|---:|---:|
+| Projects | 3 | 1 | -2 (-67%) |
 | Files | 44 | 26 | -18 (-41%) |
-| Lines of C# | 1,079 | 853 | -226 (-21%) |
-| Entry points | 14 | 14 | 0 |
-| Needed (typical lines) | 101 | 40 | -61 (-60%) |
-| Opened (typical lines) | 444 | 122 | -322 (-73%) |
-| Opened (worst 10% lines) | 595 | 187 | -408 (-69%) |
-| Opened (typical files) | 18 | 5 | -13 (-72%) |
-| Reachable (typical lines) | 483 | 109 | -374 (-77%) |
-| AI agent tokens (typical) | 5,023 | 1,279 | -3,744 (-75%) |
-| AI agent tokens (worst 10%) | 6,577 | 1,912 | -4,665 (-71%) |
-| Call depth (typical) | 4 | 3 | -1 (-25%) |
-| Modules per entry point (typical) | 3 | 2 | -1 (-33%) |
+| Source lines | 951 | 774 | -177 (-19%) |
+| Executable lines | 358 | 307 | -51 (-14%) |
+| Types | 61 | 58 | -3 (-5%) |
+| Methods | 161 | 76 | -85 (-53%) |
+| Maintainability Index (0-100) | 87 | 86 | -1 (-1%) |
+| Lowest Method MI | 50 | 47 | -3 (-6%) |
+| Methods with MI < 20 (Yellow/Red) | 0 | 0 | 0 |
+| Cyclomatic Complexity (total) | 299 | 224 | -75 (-25%) |
+| Max Method Cyclomatic Complexity | 10 | 10 | 0 |
+| Methods with CC > 20 (Red) | 0 | 0 | 0 |
+| Avg Class Coupling | 6.0 | 7.2 | +1.2 (+20%) |
+| Max Class Coupling | 34 | 29 | -5 (-15%) |
+| Classes with Coupling > 30 (Red) | 1 | 0 | -1 (-100%) |
+| Max Depth of Inheritance | 3 | 2 | -1 (-33%) |
 | Cross-module dependencies | 6 | 0 | -6 (-100%) |
+| Module dependency cycles | 1 | 0 | -1 (-100%) |
+| Class dependency cycles | 0 | 0 | 0 |
+| Entry point total CC (median) | 23 | 12 | -11 (-48%) |
+| Entry point classes touched (median) | 10 | 5 | -5 (-50%) |
+| Entry point call depth (median) | 4 | 3 | -1 (-25%) |
 
-## Entry point changes
+## Largest class metric changes
 
-1 matched, 13 added, 13 removed.
-
-| Entry point | Before (lines) | After (lines) | Change |
+| Class | MI | CC | Class Coupling |
 |---|---:|---:|---:|
-| AbandonedOrdersJob | 549 | 187 | -362 (-66%) |
+| Program | 44 -> 38 (-6 (-14%)) | 2 -> 2 (0) | 10 -> 19 (+9 (+90%)) |

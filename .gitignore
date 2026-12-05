@@ -8,6 +8,8 @@ out/
 .vscode/
 .idea/
 
-# Build output of the example codebases
+# Build output of the example and test codebases
 examples/**/bin/
 examples/**/obj/
+tests/**/bin/
+tests/**/obj/

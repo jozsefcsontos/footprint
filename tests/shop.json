@@ -4,7 +4,7 @@
   "name": "shop",
   "root": "shop",
   "include": ["^src/"],
-  "exclude": ["/Migrations/"],
+  "exclude": ["/Migrations/", "DbContextStub\\.cs$"],
   "unwrapGenerics": ["Lazy", "IEnumerable"],
   "lambdaDepsInvocation": "^Map(Get|Post|Put|Patch|Delete|Methods)?$",
   "modules": [

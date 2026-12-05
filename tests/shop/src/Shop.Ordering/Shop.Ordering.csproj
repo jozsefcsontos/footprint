@@ -5,5 +5,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Using Include="Shop.Shared" />
+    <ProjectReference Include="..\Shop.Catalog\Shop.Catalog.csproj" />
+    <ProjectReference Include="..\Shop.Data\Shop.Data.csproj" />
+    <ProjectReference Include="..\Shop.Shared\Shop.Shared.csproj" />
   </ItemGroup>
 </Project>

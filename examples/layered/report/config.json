@@ -1,7 +1,6 @@
 {
   "name": "Shop, layered",
   "root": ".",
-  "model": "claude-opus-5-5",
   "include": ["^src/"],
   "exclude": ["/(bin|obj)/"],
   "unwrapGenerics": ["IEnumerable", "IReadOnlyList", "List", "Func"],

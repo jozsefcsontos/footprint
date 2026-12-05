@@ -1,7 +1,6 @@
 {
   "name": "shop",
   "root": "../../shop",
-  "model": "claude-opus-5-5",
   "include": ["^src/"],
   "exclude": ["/Migrations/", "\\.Designer\\.cs$", "\\.g\\.cs$"],
   "unwrapGenerics": ["Lazy", "IEnumerable", "IReadOnlyList", "IReadOnlyCollection", "IList", "ICollection", "List", "Func"],

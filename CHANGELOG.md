@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-04
+
+### Changed
+
+- **Standardized on 100% Visual Studio Enterprise Code Metrics:** Replaced the syntax-only analyzer with a single-file `.NET 10+` C# script (`src/Footprint.cs`) powered by Roslyn `MSBuildWorkspace`, `SemanticModel`, and Microsoft's official `Microsoft.CodeAnalysis.AnalyzerUtilities` (`CodeAnalysisMetricData.ComputeAsync`).
+- Computes exact **Maintainability Index (0–100)**, **Cyclomatic Complexity**, **Class Coupling**, **Depth of Inheritance**, **Source Lines**, and **Executable Lines** at assembly, module, class, and method level, with standard Green / Yellow / Red thresholds.
+- Added **Robert C. Martin module metrics** (`Ca`, `Ce`, `Instability`) and **Circular Dependency Detection** (module cycles and class cycles).
+- Added **Git Refactoring Hotspots** (per-file commit churn combined with Cyclomatic Complexity) alongside merged PR spread.
+- Simplified `footprint.ps1` into a thin PowerShell wrapper around `dotnet run src/Footprint.cs`.
+- Redesigned `src/viewer.html` as a clean engineering dashboard: **Summary**, **Code Metrics** (Visual Studio-style `Module → Class → Method` tree + flat views), **Dependencies** (interactive SVG module graph, module metrics, matrix, class inspector), **Entry Points** (exact semantic call trees with per-method `CC` and `MI`), **Git History**, and **Comparison**.
+- Updated `tests/shop` to compile cleanly with MSBuild, rewrote `tests/run.ps1` for standard metrics, and regenerated `examples/`.
+
+### Removed
+
+- Removed custom `Needed`, `Opened`, and `Reachable` (`a / b / c`) size metrics.
+- Removed AI token estimates, `charsPerToken`, `-Model`, `-ListModels`, and the hardcoded AI model list.
+- Removed `src/findings.ps1` and generated prose commentary from `report.md` and the viewer.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added
@@ -91,7 +109,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Output per snapshot: `graph.json`, `report.md`, and `index.html`, a local viewer with no server and light and dark modes.
 - `-Init`: writes a starter config. It classifies projects, maps one module per project, detects entry points and the git merge convention, and writes notes.
 
-[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/jozsefcsontos/footprint/compare/v0.4.0...v1.0.0
 [0.4.0]: https://github.com/jozsefcsontos/footprint/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/jozsefcsontos/footprint/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/jozsefcsontos/footprint/compare/v0.1.0...v0.2.0
