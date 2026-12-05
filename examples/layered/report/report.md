@@ -1,14 +1,14 @@
 # Footprint: Shop, layered
 
-Commit `e241f97` (2026-12-04), generated 2026-12-04 23:36 by [Footprint 1.0.0](https://github.com/jozsefcsontos/footprint) from `layered.json`.
-Metrics: Roslyn `CodeAnalysisMetricData` (Visual Studio Enterprise standard formulas).
+Commit `c84dae6` (2026-12-05), generated 2026-12-05 23:18 by [Footprint 1.1.0](https://github.com/jozsefcsontos/footprint) from `layered.json`.
+Code metrics: Roslyn `CodeAnalysisMetricData` (Visual Studio formulas). Tokens: estimated for Claude Opus 5.5 at 3.1 characters per token.
 
 ## Summary
 
 | Metric | Value | Status / Detail |
 |---|---:|---|
 | Projects / Files | 3 / 44 | 61 types (61 public), 161 methods |
-| Source / Executable lines | 951 / 358 | |
+| Source / Executable lines | 951 / 358 | 1,079 physical lines, 12,030 tokens |
 | Maintainability Index (0-100) | 87 | Lowest method: 50 (Green); Red (<10): 0, Yellow (10-19): 0, Green (20+): 161 |
 | Cyclomatic Complexity | 299 | Max method: 10; Red (>20): 0, Yellow (11-20): 0 |
 | Class Coupling | avg 6.0 / max 34 | Red (>30): 1, Yellow (16-30): 6 |
@@ -18,6 +18,63 @@ Metrics: Roslyn `CodeAnalysisMetricData` (Visual Studio Enterprise standard form
 | Entry points | 14 | |
 | Interfaces | 15 | |
 
+## How much code do you have to read to change one thing?
+
+To change a typical feature you read **501 lines in 20 files**. Only **103 lines** of that actually run for the feature. Through its dependencies it is wired to **483 lines** that a change could affect. Smaller is better.
+
+- **Code it runs**: the methods the feature executes (following calls through interfaces) plus the data types they use.
+- **Code you read**: the whole files those methods and types live in: what you open to follow the feature.
+- **Code it depends on**: the whole files of everything the feature is wired to through dependency injection, called or not.
+
+"Typical" is the median of all entry points (controller actions, endpoints, jobs, handlers). The viewer's Guide tab explains the measures with an example.
+
+| Measure | Typical (median) | Worst 10% (p90) | Largest |
+|---|---:|---:|---:|
+| Code it runs | 103 lines, 1,393 tokens | 118 lines, 1,774 tokens | 183 lines, 2,679 tokens |
+| Code you read | 501 lines, 5,438 tokens | 575 lines, 6,396 tokens | 690 lines, 7,441 tokens |
+| Code it depends on | 483 lines, 4,996 tokens | 628 lines, 6,589 tokens | 628 lines, 6,589 tokens |
+| Files you read | 20 | 23 | 29 |
+| Call depth | 4 | 6 | 6 |
+| Modules on the call path | 4 | 4 | 4 |
+
+For an AI coding agent: the largest amount of code you read is 0.7% of the 1,000,000-token context window of Claude Opus 5.5.
+
+### The most expensive entry points
+
+| Entry point | Module | Code it runs | Code you read | Code it depends on | Files you read | Depth | Classes | Modules |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `OrdersController.Place` | Ordering | 183 lines / 2,679 tk | 690 / 7,441 tk | 628 / 6,589 tk | 29 | 5 | 15 | 4 |
+| `OrdersController.Cancel` | Ordering | 114 lines / 1,598 tk | 575 / 6,396 tk | 628 / 6,589 tk | 21 | 6 | 11 | 4 |
+| `ProductsController.ChangePrice` | Catalog | 113 lines / 1,664 tk | 553 / 6,030 tk | 483 / 4,996 tk | 23 | 4 | 12 | 4 |
+| `AbandonedOrdersJob` | Ordering | 103 lines / 1,453 tk | 541 / 5,934 tk | 594 / 6,275 tk | 20 | 6 | 10 | 4 |
+| `OrdersController.Ship` | Ordering | 92 lines / 1,323 tk | 525 / 5,883 tk | 628 / 6,589 tk | 19 | 4 | 10 | 4 |
+| `CustomersController.Register` | Customers | 118 lines / 1,748 tk | 514 / 5,511 tk | 383 / 3,949 tk | 22 | 4 | 12 | 4 |
+| `CustomersController.ChangeAddress` | Customers | 112 lines / 1,774 tk | 501 / 5,438 tk | 383 / 3,949 tk | 21 | 4 | 11 | 4 |
+| `OrdersController.Get` | Ordering | 77 lines / 1,091 tk | 443 / 5,136 tk | 628 / 6,589 tk | 15 | 4 | 8 | 4 |
+| `ProductsController.Create` | Catalog | 107 lines / 1,393 tk | 482 / 5,037 tk | 483 / 4,996 tk | 20 | 4 | 11 | 4 |
+| `OrdersController.ForCustomer` | Ordering | 66 lines / 865 tk | 419 / 4,671 tk | 628 / 6,589 tk | 14 | 3 | 7 | 4 |
+| `ProductsController.Get` | Catalog | 63 lines / 821 tk | 397 / 4,340 tk | 483 / 4,996 tk | 14 | 4 | 8 | 4 |
+| `ProductsController.Discontinue` | Catalog | 91 lines / 1,177 tk | 406 / 4,111 tk | 483 / 4,996 tk | 15 | 4 | 8 | 4 |
+| `CustomersController.Get` | Customers | 74 lines / 1,034 tk | 383 / 4,109 tk | 383 / 3,949 tk | 15 | 4 | 8 | 4 |
+| `ProductsController.List` | Catalog | 52 lines / 660 tk | 253 / 2,761 tk | 483 / 4,996 tk | 9 | 3 | 4 | 2 |
+
+### Classes reached by the most entry points
+
+A change to one of these classes can affect every entry point that reaches it through its dependencies.
+
+| Class | Module | Entry points | Lines | MI | CC |
+|---|---|---:|---:|---:|---:|
+| `NotificationService` | Shared | 14 of 14 | 46 | 78 | 10 |
+| `OrderRepository` | Ordering | 14 of 14 | 35 | 80 | 12 |
+| `CustomerRepository` | Customers | 14 of 14 | 26 | 85 | 7 |
+| `AuditLog` | Shared | 14 of 14 | 20 | 81 | 5 |
+| `ShopStore` | Shared | 14 of 14 | 10 | 89 | 4 |
+| `ConsoleEmailSender` | Shared | 14 of 14 | 5 | 94 | 1 |
+| `SystemClock` | Shared | 14 of 14 | 4 | 100 | 2 |
+| `ShopControllerBase` | Shared | 13 of 14 | 21 | 71 | 1 |
+| `ProductRepository` | Catalog | 11 of 14 | 33 | 82 | 10 |
+| `PricingService` | Shared | 11 of 14 | 9 | 87 | 3 |
+
 ## Assemblies
 
 | Project | MI (0-100) | Cyclomatic Complexity | Class Coupling | Depth of Inheritance | Source Lines | Executable Lines |
@@ -25,6 +82,8 @@ Metrics: Roslyn `CodeAnalysisMetricData` (Visual Studio Enterprise standard form
 | Shop.Business | 94 | 169 | 52 | 2 | 594 | 195 |
 | Shop.Data | 95 | 107 | 26 | 1 | 198 | 55 |
 | Shop.Web | 71 | 23 | 51 | 3 | 159 | 108 |
+
+The overall Maintainability Index in the summary is the average of the assemblies' MI.
 
 ## Modules
 
@@ -127,7 +186,7 @@ Rows depend on columns; each cell counts class-to-class dependencies. Columns ma
 | **Customers** |  | 1 | (2) | 4 |
 | **Shared** |  |  |  | (3) |
 
-## Entry Points
+## Entry Points (complexity)
 
 | Entry point | Kind | Module | Depth | Methods | Classes | Modules | Total CC | Lowest MI | Exec Lines |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|

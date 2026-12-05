@@ -1,14 +1,19 @@
 ﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
-    Runs footprint.ps1 (1.0.0) on tests/shop and examples/ and verifies standard Visual Studio Code Metrics,
-    semantic dependencies, cycle detection, entry point call trees, git churn/PR spread, -Repo and -Compare.
+    Runs footprint.ps1 (1.1.0) on tests/shop and examples/ and verifies the context cost per entry point
+    (Needed / Opened / Reachable, lines and tokens), Visual Studio Code Metrics, semantic dependencies, cycle
+    detection, call trees, compile-error reporting, git churn/PR spread, -Repo, -Compare and -ListModels.
+
+    By default footprint.ps1 restores the fixture offline, from the local NuGet cache. On a machine whose cache
+    does not have the fixture's packages yet (Microsoft.EntityFrameworkCore 9.0.20), pass -Restore once.
 
 .EXAMPLE
     pwsh ./tests/run.ps1
     pwsh ./tests/run.ps1 -Keep
+    pwsh ./tests/run.ps1 -Restore
 #>
-param([switch]$Keep)
+param([switch]$Keep, [switch]$Restore)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
@@ -33,6 +38,17 @@ function Invoke-Git {
 function Touch([string[]]$paths) {
     foreach ($p in $paths) { [IO.File]::AppendAllText((Join-Path $shop $p), "// changed`n") }
 }
+function Tokens([string[]]$paths, [double]$charsPerToken = 4) {
+    $chars = 0
+    foreach ($p in $paths) { $chars += [IO.File]::ReadAllText((Join-Path $shop $p)).Length }
+    [Math]::Floor($chars / $charsPerToken)
+}
+function Lines([string[]]$paths) {
+    $n = 0
+    foreach ($p in $paths) { $n += ([IO.File]::ReadAllText((Join-Path $shop $p)) -split "`n").Count }
+    $n
+}
+$restoreArg = if ($Restore) { @('-Restore') } else { @() }
 
 try {
     # --- build a temp git repo from tests/shop (skipping any bin/obj folders) ---
@@ -65,8 +81,9 @@ try {
 
     # --- run footprint.ps1 ---
     $out = Join-Path $work 'out'
-    $log = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $work 'shop.json') -OutDir $out 2>&1
+    $log = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $work 'shop.json') -OutDir $out @restoreArg 2>&1
     if ($LASTEXITCODE) { throw "footprint.ps1 failed:`n$($log -join "`n")" }
+    $logText = $log -join "`n"
     $data = Get-Content (Join-Path $out 'graph.json') -Raw | ConvertFrom-Json -Depth 64
     $g = $data.graph
     $meta = $data.meta
@@ -76,22 +93,34 @@ try {
         Check "$f written" (Test-Path (Join-Path $out $f)) $true
     }
     $version = [regex]::Match((Get-Content (Join-Path $repo 'footprint.ps1') -Raw), "\`$FootprintVersion = '([^']+)'").Groups[1].Value
-    Check 'version is 1.0.0' $version '1.0.0'
+    Check 'version is 1.1.0' $version '1.1.0'
     Check 'version in graph.json' $meta.version $version
     Check 'version in report.md' ($md.Contains("by [Footprint $version](https://github.com/jozsefcsontos/footprint)")) $true
-    Check 'no invented AI tokens or Needed/Opened/Reachable in report.md' ($md -match '\btokens\b|Needed|Reachable|Why it matters') $false
+    Check 'report.md has the context cost section in plain words' ($md.Contains('## How much code do you have to read to change one thing?') -and $md.Contains('| Code it runs |') -and $md.Contains('| Code it depends on |') -and -not ($md -match 'Needed|Reachable')) $true
+    Check 'report.md has no generated prose findings' ($md -match 'Why it matters') $false
     Check 'config.json matches input config' (Get-Content (Join-Path $out 'config.json') -Raw) (Get-Content (Join-Path $work 'shop.json') -Raw)
+
+    # --- offline restore and compile errors ---
+    if (-not $Restore) { Check 'fixture restored offline from the local NuGet cache' ($logText -match 'from the local NuGet cache \(offline\)') $true }
+    Check 'fixture compiles (real EF Core package, no stub)' $g.totals.compileErrors 0
+    Check 'no diagnostics' @($g.diagnostics).Count 0
+    Check 'no approximate assembly rows' @($g.assemblies | Where-Object approximate).Count 0
+
+    # --- tokens: no model means 4 characters per token ---
+    Check 'tokens: no model means 4 characters per token' "$($meta.tokens.model)|$($meta.tokens.charsPerToken)|$($meta.tokens.note)" '|4|estimated at 4 characters per token'
+    Check 'codebase tokens are the included files at 4 characters per token' $g.totals.tokens (Tokens @($g.files.path))
+    Check 'codebase lines' $g.totals.lines (Lines @($g.files.path))
 
     # --- totals & Visual Studio Code Metrics ---
     $t = $g.totals
     Check 'projects' $t.projects 5
-    Check 'files' $t.files 19
-    Check 'types' $t.types 19
-    Check 'interfaces' $t.interfaces 5
-    Check 'classes in dependency graph' $t.nodes 10
-    Check 'dependencies' $t.edges 12
-    Check 'cross-module dependencies' $t.crossModuleEdges 11
-    Check 'entry points' $t.entryPoints 6
+    Check 'files' $t.files 24
+    Check 'types' $t.types 26
+    Check 'interfaces' $t.interfaces 7
+    Check 'classes in dependency graph' $t.nodes 15
+    Check 'dependencies' $t.edges 15
+    Check 'cross-module dependencies' $t.crossModuleEdges 12
+    Check 'entry points' $t.entryPoints 7
     Check 'unassigned types' $t.unassigned 0
     Check 'no module cycles in tests/shop' $t.moduleCycles 0
     Check 'no class cycles in tests/shop' $t.classCycles 0
@@ -104,7 +133,7 @@ try {
     $type = @{}
     foreach ($n in $g.types) { $type[$n.name] = $n }
     $depClasses = @($g.types | Where-Object inDepGraph | ForEach-Object name)
-    CheckSet 'dependency graph classes' $depClasses 'CatalogEndpoints', 'CleanupJob', 'ConsoleLogSink', 'OrderRepository', 'OrderService', 'OrdersController', 'ProductEndpoints', 'ProductService', 'ShopDbContext', 'SystemClock'
+    CheckSet 'dependency graph classes' $depClasses 'Auditor', 'CatalogEndpoints', 'CleanupJob', 'ConsoleLogSink', 'IMessageBus', 'OrderAuditTrail', 'OrderRepository', 'OrderService', 'OrdersController', 'ProductEndpoints', 'ProductService', 'RefundOrderHandler', 'RefundsController', 'ShopDbContext', 'SystemClock'
 
     Check 'ShopDbContext module (rule by name)' $type.ShopDbContext.module 'data'
     Check 'ShopDbContext isDbContext' $type.ShopDbContext.isDbContext $true
@@ -132,8 +161,13 @@ try {
     $m = $g.matrix
     Check 'matrix api -> ordering' $m.api.ordering 2
     Check 'matrix api -> catalog' $m.api.catalog 2
-    Check 'matrix api -> shared' $m.api.shared 1
-    Check 'matrix ordering -> ordering' $m.ordering.ordering 1
+    Check 'matrix api -> shared' $m.api.shared 2
+    Check 'matrix ordering -> ordering' $m.ordering.ordering 2
+    # Dependency inversion: Auditor (Shared) gets IAuditTrail (Shared), implemented by OrderAuditTrail (Ordering).
+    # The class graph wires Auditor to OrderAuditTrail; the module graph follows the source: Shared -> Shared only.
+    Check 'inversion: class edge goes to the implementation, via the interface' (@($g.edges | Where-Object { $_.from -eq 'Shop.Shared.Auditor' -and $_.to -eq 'Shop.Ordering.OrderAuditTrail' -and $_.via -eq 'Shop.Shared.IAuditTrail' }).Count) 1
+    Check 'inversion: no module dependency Shared -> Ordering' ([int]$m.shared.ordering) 0
+    Check 'inversion: counted inside Shared' ($m.shared.shared -ge 1) $true
     Check 'matrix ordering -> catalog' $m.ordering.catalog 1
     Check 'matrix ordering -> shared' $m.ordering.shared 2
     Check 'matrix ordering -> data' $m.ordering.data 1
@@ -156,7 +190,7 @@ try {
     # --- semantic entry points ---
     $entry = @{}
     foreach ($e in $g.entries) { $entry[$e.id] = $e }
-    CheckSet 'entry point ids' $entry.Keys 'CatalogEndpoints', 'CleanupJob', 'OrdersController.Archive', 'OrdersController.Ping', 'OrdersController.Post', 'ProductEndpoints'
+    CheckSet 'entry point ids' $entry.Keys 'CatalogEndpoints', 'CleanupJob', 'OrdersController.Archive', 'OrdersController.Ping', 'OrdersController.Post', 'ProductEndpoints', 'RefundsController.Post'
 
     $e = $entry['OrdersController.Post']
     Check 'Post: kind' $e.kind 'controller'
@@ -176,10 +210,52 @@ try {
         'Shop.Catalog.ProductService::Find|Shop.Shared.StringExtensions::Slug',
         'Shop.Ordering.OrderService::Log|Shop.Shared.ConsoleLogSink::Write')
 
+    # Context cost of Post: Needed < Opened; Opened = files of the call path, interfaces crossed and data types used;
+    # Reachable = files of everything wired in from OrdersController through dependencies.
+    $S = 'src/Shop.Shared/'; $D = 'src/Shop.Data/'; $Ca = 'src/Shop.Catalog/'; $O = 'src/Shop.Ordering/'; $Ap = 'src/Shop.Api/'
+    CheckSet 'Post: data types used' $e.refs 'Shop.Catalog.Product', 'Shop.Ordering.Order', 'Shop.Ordering.OrderStatus'
+    $openedPost = "${Ap}Controllers/OrdersController.cs", "${O}OrderService.cs", "${O}OrderRepository.cs", "${Ca}ProductService.cs",
+        "${S}StringExtensions.cs", "${S}Logging.cs", "${O}IOrderService.cs", "${O}IOrderRepository.cs", "${Ca}IProductService.cs",
+        "${O}Order.cs", "${O}OrderStatus.cs", "${Ca}Product.cs"
+    CheckSet 'Post: Opened files' $e.opened.files $openedPost
+    Check 'Post: Opened tokens' $e.opened.tokens (Tokens $openedPost)
+    Check 'Post: Opened lines' $e.opened.lines (Lines $openedPost)
+    $reachController = "${Ap}Controllers/OrdersController.cs", "${O}OrderService.cs", "${O}OrderRepository.cs", "${Ca}ProductService.cs",
+        "${S}SystemClock.cs", "${S}Logging.cs", "${D}ShopDbContext.cs", "${O}IOrderService.cs", "${O}IOrderRepository.cs",
+        "${Ca}IProductService.cs", "${S}IClock.cs"
+    Check 'Post: Reachable files' $e.reachable.files $reachController.Count
+    Check 'Post: Reachable tokens' $e.reachable.tokens (Tokens $reachController)
+    Check 'Post: Reachable classes' $e.reachable.types 7
+    Check 'Post: Reachable modules' $e.reachable.modules 5
+    Check 'Post: Needed is more than 0 and less than Opened' ($e.needed.tokens -gt 0 -and $e.needed.tokens -lt $e.opened.tokens -and $e.needed.lines -lt $e.opened.lines) $true
+
     $e = $entry['OrdersController.Ping']
     Check 'Ping: depth' $e.depth 1
     Check 'Ping: methods' $e.methods 1
     Check 'Ping: totalCc' $e.totalCc 1
+    # Needed is exactly the method with its attribute, not its leading comment
+    $src = [IO.File]::ReadAllText((Join-Path $shop "${Ap}Controllers/OrdersController.cs"))
+    $start = $src.IndexOf('[HttpGet("ping")]')
+    $end = $src.IndexOf('"pong";') + '"pong";'.Length
+    Check 'Ping: Needed tokens' $e.needed.tokens ([Math]::Floor(($end - $start) / 4))
+    Check 'Ping: Needed lines' $e.needed.lines 2
+    Check 'Ping: Opened is its own file' $e.opened.files "${Ap}Controllers/OrdersController.cs"
+    Check 'Ping: Reachable tokens (same class as Post)' $e.reachable.tokens (Tokens $reachController)
+
+    # Message bus: bus.Send(new RefundOrderCommand(id)) resolves to no method in the codebase, so it is followed to
+    # RefundOrderHandler.Handle(RefundOrderCommand, ...). The handler joins the call tree, and what it is wired to joins
+    # code it depends on, though the controller only gets IMessageBus injected.
+    $e = $entry['RefundsController.Post']
+    Check 'bus: one dispatch' $e.dispatches 1
+    CheckSet 'bus: calls go through the handler' $e.calls @(
+        'Shop.Api.Controllers.RefundsController::Post|Shop.Ordering.RefundOrderHandler::Handle',
+        'Shop.Ordering.RefundOrderHandler::Handle|Shop.Ordering.OrderRepository::Save')
+    Check 'bus: depth' $e.depth 3
+    CheckSet 'bus: modules' $e.modules 'api', 'ordering'
+    Check 'bus: DbContexts' $e.dbContexts 'ShopDbContext'
+    Check 'bus: handler file is read' ($e.opened.files -contains "${O}RefundOrder.cs") $true
+    Check 'bus: depends on the handler, the repository and the DbContext' ((Lines "${O}RefundOrder.cs", "${O}OrderRepository.cs", "${D}ShopDbContext.cs") -le $e.reachable.lines -and $e.reachable.types -ge 4) $true
+    Check 'OrdersController.Post: no dispatches' $entry['OrdersController.Post'].dispatches 0
 
     $e = $entry['OrdersController.Archive']
     Check 'Archive: depth (call cycle)' $e.depth 4
@@ -189,6 +265,11 @@ try {
     $e = $entry['CatalogEndpoints']
     Check 'CatalogEndpoints: depth' $e.depth 3
     Check 'CatalogEndpoints: interfaces' $e.interfaces 'Shop.Catalog.IProductService'
+    Check 'CatalogEndpoints: data types used' $e.refs 'Shop.Catalog.Product'
+    CheckSet 'CatalogEndpoints: Opened files' $e.opened.files "${Ap}Endpoints/CatalogEndpoints.cs", "${Ca}ProductService.cs", "${S}StringExtensions.cs", "${Ca}IProductService.cs", "${Ca}Product.cs"
+    $reachEndpoints = "${Ap}Endpoints/CatalogEndpoints.cs", "${Ca}ProductService.cs", "${D}ShopDbContext.cs", "${S}SystemClock.cs", "${Ca}IProductService.cs", "${S}IClock.cs"
+    Check 'CatalogEndpoints: Reachable tokens' $e.reachable.tokens (Tokens $reachEndpoints)
+    Check 'CatalogEndpoints: Reachable classes' $e.reachable.types 4
 
     $e = $entry['ProductEndpoints']
     Check 'ProductEndpoints: roots' $e.roots 'Shop.Api.Endpoints.ProductEndpoints::MapProducts'
@@ -197,6 +278,18 @@ try {
     $e = $entry['CleanupJob']
     Check 'CleanupJob: depth' $e.depth 3
     Check 'CleanupJob: DbContexts empty' $e.dbContexts.Count 0
+    # the repository is injected but never called: Opened leaves it out, Reachable counts it
+    CheckSet 'CleanupJob: Opened files' $e.opened.files "${Ap}Jobs/CleanupJob.cs", "${S}Logging.cs"
+    $reachJob = "${Ap}Jobs/CleanupJob.cs", "${O}OrderRepository.cs", "${D}ShopDbContext.cs", "${S}Logging.cs", "${O}IOrderRepository.cs"
+    Check 'CleanupJob: Reachable tokens' $e.reachable.tokens (Tokens $reachJob)
+    Check 'CleanupJob: Reachable modules' $e.reachable.modules 4
+
+    # --- classes reached per entry point ---
+    Check 'ShopDbContext reached from all seven entry points' $type.ShopDbContext.reachEntries 7
+    Check 'ProductService reached from' $type.ProductService.reachEntries 5
+    Check 'OrderRepository reached from (RefundsController through the bus)' $type.OrderRepository.reachEntries 5
+    Check 'OrderService reached from' $type.OrderService.reachEntries 3
+    Check 'OrdersController is an entry point' $type.OrdersController.isEntryPoint $true
 
     # --- git PR spread + code churn hotspots ---
     Check 'merged changes' $meta.git.changes 2
@@ -216,7 +309,7 @@ try {
     $example = @{}
     foreach ($x in 'layered', 'slices') {
         $exOut = Join-Path $work "example-$x"
-        $log = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $repo "examples/$x/$x.json") -OutDir $exOut 2>&1
+        $log = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $repo "examples/$x/$x.json") -OutDir $exOut @restoreArg 2>&1
         if ($LASTEXITCODE) { throw "footprint.ps1 failed on examples/$($x):`n$($log -join "`n")" }
         $example[$x] = Get-Content (Join-Path $exOut 'graph.json') -Raw | ConvertFrom-Json -Depth 64
     }
@@ -228,21 +321,54 @@ try {
     Check 'examples: slices has lower total CC than layered' ($V.totals.cc -lt $L.totals.cc) $true
     Check 'examples: slices has lower max class coupling than layered' ($V.totals.maxCoupling -lt $L.totals.maxCoupling) $true
     Check 'examples: no absolute root in metadata' $example.slices.meta.root '.'
+    Check 'examples: both compile' "$($L.totals.compileErrors) $($V.totals.compileErrors)" '0 0'
+    Check 'examples: tokens estimated for Claude Opus 5.5' "$($example.layered.meta.tokens.model)|$($example.layered.meta.tokens.charsPerToken)" 'claude-opus-5-5|3.1'
+    $cpp = $V.entries | Where-Object id -eq 'ChangeProductPriceEndpoint'
+    CheckSet 'examples: Needed data types follow var and lambdas, and leave out the injected ShopStore' $cpp.refs @(
+        'Shop.Web.Domain.Customer', 'Shop.Web.Domain.Order', 'Shop.Web.Domain.OrderLine', 'Shop.Web.Domain.Product',
+        'Shop.Web.Features.Catalog.ChangeProductPriceRequest', 'Shop.Web.Features.Catalog.ProductDetails')
+    $medianOf = { param($g, $k) [double](@($g.entries | ForEach-Object { $_.$k.lines } | Sort-Object))[[Math]::Floor(($g.entries.Count - 1) / 2 + 0.5)] }
+    foreach ($k in 'needed', 'opened', 'reachable') {
+        Check "examples: slices need less $k code per entry point (median lines)" ((& $medianOf $V $k) -lt (& $medianOf $L $k)) $true
+    }
 
-    # --- -Repo one-command flow ---
+    # --- tokens per model ---
+    $outModel = Join-Path $work 'out-model'
+    $null = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $work 'shop.json') -OutDir $outModel -Model claude-opus-5-5 2>&1
+    $withModel = Get-Content (Join-Path $outModel 'graph.json') -Raw | ConvertFrom-Json -Depth 64
+    Check 'tokens: model from -Model' "$($withModel.meta.tokens.model)|$($withModel.meta.tokens.charsPerToken)|$($withModel.meta.tokens.context)" 'claude-opus-5-5|3.1|1000000'
+    Check 'tokens: the model counts more tokens' ($withModel.graph.totals.tokens -gt $g.totals.tokens) $true
+    Check 'tokens: Opened at 3.1 characters per token' ($withModel.graph.entries | Where-Object id -eq 'OrdersController.Post').opened.tokens (Tokens $openedPost 3.1)
+    $null = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $work 'shop.json') -OutDir (Join-Path $work 'out-bad') -Model no-such-model 2>&1
+    Check 'tokens: an unknown model stops the run' ($LASTEXITCODE -ne 0) $true
+    $modelsOut = (pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -ListModels 2>&1) -join "`n"
+    Check '-ListModels: includes Claude, OpenAI and Gemini models' ($modelsOut.Contains('claude-opus-5-5') -and $modelsOut.Contains('gpt-5') -and $modelsOut.Contains('gemini-2.5-pro')) $true
+
+    # --- -Repo one-command flow, on code that no longer compiles ---
+    [IO.File]::WriteAllText((Join-Path $shop 'src/Shop.Catalog/Broken.cs'), "namespace Shop.Catalog;`npublic class Broken { public void Go() => new MissingType().Run(); }`n")
+    # a nullable warning promoted by TreatWarningsAsErrors is not a compile error that breaks the analysis
+    [IO.File]::WriteAllText((Join-Path $shop 'Directory.Build.props'), "<Project><PropertyGroup><TreatWarningsAsErrors>true</TreatWarningsAsErrors><Nullable>enable</Nullable></PropertyGroup></Project>`n")
+    [IO.File]::WriteAllText((Join-Path $shop 'src/Shop.Catalog/NullableWarning.cs'), "namespace Shop.Catalog;`npublic class NullableWarning { public string Name { get; set; } }`n")
     $repoCfg = Join-Path $work 'auto/shop-auto.json'
     $repoOut = Join-Path $work 'auto-out'
-    $null = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Repo $shop -Config $repoCfg -OutDir $repoOut 2>&1
+    $null = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Repo $shop -Config $repoCfg -OutDir $repoOut @restoreArg 2>&1
     Check '-Repo: exit 0 and creates config + snapshot' ($LASTEXITCODE -eq 0 -and (Test-Path $repoCfg) -and (Test-Path (Join-Path $repoOut 'index.html'))) $true
-    Check '-Repo: starter config has no model field' ((Get-Content $repoCfg -Raw) -match '"model"') $false
+    Check '-Repo: starter config names the default model' (Get-Content $repoCfg -Raw | ConvertFrom-Json).model 'claude-opus-5-5'
+    $broken = Get-Content (Join-Path $repoOut 'graph.json') -Raw | ConvertFrom-Json -Depth 64
+    Check 'compile errors: the one real error counted, not warnings-as-errors' $broken.graph.totals.compileErrors 1
+    Check 'compile errors: reported per project' (@($broken.graph.diagnostics | Where-Object project -eq 'Shop.Catalog').Count) 1
+    Check 'compile errors: sample names the file' (@($broken.graph.diagnostics)[0].samples[0] -match '^src/Shop\.Catalog/Broken\.cs:2: CS0246') $true
+    Check 'compile errors: report.md warns' ((Get-Content (Join-Path $repoOut 'report.md') -Raw).Contains('The code did not compile')) $true
 
     # --- -Compare flow ---
     $cmpDir = Join-Path $work 'cmp-out'
     $cmpMd = (pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Compare (Join-Path $work 'example-layered') (Join-Path $work 'example-slices') -OutDir $cmpDir 2>&1) -join "`n"
     Check '-Compare: exit 0' $LASTEXITCODE 0
     Check '-Compare: markdown diff includes MI, CC, Coupling, Cycles' ($cmpMd.Contains('Maintainability Index (0-100)') -and $cmpMd.Contains('Cyclomatic Complexity (total)') -and $cmpMd.Contains('Module dependency cycles')) $true
+    Check '-Compare: markdown diff includes context cost' ($cmpMd.Contains('Code you read per entry point: lines (median)') -and $cmpMd.Contains('Code it depends on per entry point: tokens (median)')) $true
     Check '-Compare: writes compare.md and comparison index.html' ((Test-Path (Join-Path $cmpDir 'compare.md')) -and (Test-Path (Join-Path $cmpDir 'index.html'))) $true
     $cmpHtml = Get-Content (Join-Path $cmpDir 'index.html') -Raw
+    Check 'viewer: has a Guide tab and no tooltips' ($cmpHtml.Contains("['guide', 'Guide']") -and $cmpHtml.Contains('id="guide-cost"') -and -not $cmpHtml.Contains('data-tip')) $true
     Check '-Compare: embeds both snapshots in index.html' (-not $cmpHtml.Contains('/*__COMPARE__*/null') -and $cmpHtml.Contains('Shop, layered') -and $cmpHtml.Contains('Shop, vertical slices')) $true
 }
 finally {

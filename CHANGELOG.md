@@ -4,7 +4,34 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-04
+## [1.1.0] - 2026-12-05
+
+### Added
+
+- **Context cost per entry point is back**, now on the semantic call graph: **Needed** (the methods the entry point runs plus the data types they use), **Opened** (the whole files on its call path) and **Reachable** (the whole files of everything wired in through dependencies), in lines and tokens. Data types are now found through `var`, lambdas, return values and generic arguments, which the syntax-only analyzer of 0.4.0 missed; injected classes count as services, not data types.
+- Token estimates per model again: `"model"` / `"charsPerToken"` in the config, `-Model`, `-ListModels`, and `meta.tokens` in `graph.json`. Starter configs name `claude-opus-5-5` again.
+- `reachEntries` per class (how many entry points reach it) and a "Classes reached by the most entry points" table in `report.md`.
+- Viewer: a context cost block on **Summary**, Needed / Opened / Reachable columns and bars on **Entry Points** (with the share of the model's context window, the data types used and the files opened), and context cost rows and cards in **Comparison**. `-Compare` adds median Needed / Opened / Reachable rows.
+- **Compile errors are reported**: `totals.compileErrors` and `diagnostics` (per project, with sample messages) in `graph.json`, a console warning, and a warning in `report.md` and the viewer, because unresolved code drops out of call trees, dependencies and metrics.
+- **Message bus calls are followed**: `bus.Send(new XCommand(...))` (SlimMessageBus, MediatR, Wolverine) now leads into the handler of `XCommand`, so an endpoint that only sends a command is charged for the feature behind it. Configurable with `dispatchMethods` and `handlerMethods`; on by default. Entries get `dispatches`.
+- Dependency graph: a shared module that uses other modules is drawn in orange and named in the hint: shared code that knows about features is a hidden cycle. Modules are ordered cycle group by cycle group, so only arrows that close a cycle point up.
+- `-Restore` (`--restore` for `src/Footprint.cs`) to let `dotnet restore` use your configured package sources.
+- **Guide tab** in the viewer: what every number means, with a worked example and what good and bad look like. "What is this?" links open the right section. It replaces the hover tooltips, which are gone.
+- **Layered module dependency graph**, replacing the circle: modules that use others at the top, arrows pointing down. Dependencies that close a cycle point up (dashed red); the order is chosen so they weigh as little as possible (exact for up to 16 modules). Long arrows route around boxes. Click a module to see only its arrows, counts and neighbours.
+
+### Changed
+
+- **Module dependencies follow the source code**: a dependency through an interface now counts toward the interface's module, not the module that implements it (Robert C. Martin's definition). Dependency inversion (a shared module declaring an interface that feature modules implement) no longer shows up as a module cycle. The module matrix, cycles, Ca / Ce / Instability and crossings change accordingly; the class graph and *code it depends on* still follow the implementations.
+- The context cost measures have plain names everywhere they are shown: **Code it runs** (Needed), **Code you read** (Opened) and **Code it depends on** (Reachable). `graph.json` keeps the keys `needed`, `opened` and `reachable`. The summary leads with one sentence: "To change a typical feature you read N lines in M files…".
+- The README says which example architecture is better and why.
+- Fixed: the first panel of every tab sat flush against the tab bar (the page's top padding was overridden).
+- Compile errors no longer count warnings promoted by `TreatWarningsAsErrors`, such as nullable warnings: they do not affect the analysis.
+- **Offline by default:** a project without `obj/project.assets.json` is restored from the local NuGet cache only, instead of from the network. 1.0.0 ran a plain `dotnet restore`.
+- Assembly rows rolled up from partly included projects are marked `approximate` (≈ in `report.md` and the viewer), and the report says the codebase MI is the average of the assemblies' MI. The README no longer claims "100% Visual Studio Enterprise" numbers for these roll-ups.
+- `tests/shop` uses the real `Microsoft.EntityFrameworkCore` 9.0.20 package instead of a stub `DbContext`.
+- Regenerated `examples/`.
+
+## [1.0.0] - 2026-12-05
 
 ### Changed
 
@@ -109,7 +136,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Output per snapshot: `graph.json`, `report.md`, and `index.html`, a local viewer with no server and light and dark modes.
 - `-Init`: writes a starter config. It classifies projects, maps one module per project, detects entry points and the git merge convention, and writes notes.
 
-[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/jozsefcsontos/footprint/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/jozsefcsontos/footprint/compare/v0.4.0...v1.0.0
 [0.4.0]: https://github.com/jozsefcsontos/footprint/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/jozsefcsontos/footprint/compare/v0.2.0...v0.3.0

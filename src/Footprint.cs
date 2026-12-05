@@ -4,12 +4,15 @@
 #:package Microsoft.CodeAnalysis.CSharp.Workspaces@5.6.0
 #:package Microsoft.CodeAnalysis.AnalyzerUtilities@5.6.0
 
-// Footprint 1.0.0 — Standard C# Code Metrics & Dependency Analysis
-// Uses Microsoft's official Roslyn CodeAnalysisMetricData (same engine as Visual Studio Enterprise)
-// and MSBuildWorkspace / SemanticModel for exact dependencies, cycles, and call trees.
+// Footprint 1.1.0 — how much code you have to read to change one thing, plus standard C# code metrics.
+// Uses Roslyn MSBuildWorkspace / SemanticModel for exact dependencies, call trees and the context cost of each
+// entry point (Needed / Opened / Reachable), and Microsoft's CodeAnalysisMetricData for Visual Studio Code Metrics.
 //
 // Usage:
-//   dotnet run src/Footprint.cs -- <config.json> [out.json]
+//   dotnet run src/Footprint.cs -- <config.json> [out.json] [--chars-per-token <n>] [--restore]
+//
+// Offline by default: projects that were never restored are restored from the local NuGet cache only.
+// --restore lets `dotnet restore` use the configured (network) package sources.
 
 using System;
 using System.Collections.Generic;
@@ -27,17 +30,27 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.MSBuild;
 
-if (args.Length < 1)
+var positional = new List<string>();
+double charsPerToken = 4;
+bool onlineRestore = false;
+for (int i = 0; i < args.Length; i++)
 {
-    Console.Error.WriteLine("Usage: dotnet run src/Footprint.cs -- <config.json> [out.json]");
+    if (args[i] == "--restore") onlineRestore = true;
+    else if (args[i] == "--chars-per-token" && i + 1 < args.Length)
+        charsPerToken = double.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture);
+    else positional.Add(args[i]);
+}
+if (positional.Count < 1 || charsPerToken <= 0)
+{
+    Console.Error.WriteLine("Usage: dotnet run src/Footprint.cs -- <config.json> [out.json] [--chars-per-token <n>] [--restore]");
     return 1;
 }
 
-string configPath = Path.GetFullPath(args[0]);
-string? outJsonPath = args.Length >= 2 ? Path.GetFullPath(args[1]) : null;
+string configPath = Path.GetFullPath(positional[0]);
+string? outJsonPath = positional.Count >= 2 ? Path.GetFullPath(positional[1]) : null;
 
 MSBuildLocator.RegisterDefaults();
-var analyzer = new FootprintAnalyzer();
+var analyzer = new FootprintAnalyzer(charsPerToken, onlineRestore);
 string json = await analyzer.RunAsync(configPath);
 
 if (outJsonPath != null)
@@ -97,6 +110,10 @@ sealed class TypeNode
     public long ExecutableLines;
     public HashSet<string> CoupledTypeNames = new(StringComparer.Ordinal);
 
+    // Size of the declaration text (for Needed: the data types a method uses)
+    public int Chars;
+    public int Lines;
+
     // Dependency graph
     public List<DepLink> Deps = new();
     public bool HasCtorDeps => Deps.Any(d => d.Kind == "ctor");
@@ -125,6 +142,10 @@ sealed class MethodMetricNode
     public long SourceLines;
     public long ExecutableLines;
 
+    // Size of the declaration text, attributes included (for Needed)
+    public int Chars;
+    public int Lines;
+
     public IMethodSymbol? MethodSymbol;
 }
 
@@ -148,6 +169,7 @@ sealed class FileMetricNode
     public string Project = "";
     public string Module = "unassigned";
     public long SourceLines;
+    public int Chars;
     public long ExecutableLines;
     public int SumCc;
     public int MaxCc;
@@ -165,18 +187,36 @@ sealed class AssemblyMetricNode
     public int Dit;
     public long SourceLines;
     public long ExecutableLines;
+    // true when include/exclude rules leave out some of the project's files: the row is then rolled up from the
+    // included types and is not the number Visual Studio shows for the whole assembly
+    public bool Approximate;
+}
+
+sealed class ProjectDiagnostics
+{
+    public string Project = "";
+    public int Errors;
+    public List<string> Samples = new();
 }
 
 // -------------------- analyzer --------------------
 
-sealed class FootprintAnalyzer
+sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
 {
+    long Tok(long chars) => (long)Math.Floor(chars / charsPerToken);
+
     string root = "";
     string? solutionPath;
     readonly List<Regex> include = new();
     readonly List<Regex> exclude = new();
     readonly HashSet<string> unwrap = new(StringComparer.Ordinal);
     Regex? lambdaInvocation;
+    // Message bus calls (bus.Send(new XCommand(...))): a call to a method with one of these names that resolves to no
+    // method in the codebase counts as a call to the handlers of its message. A handler is a method named
+    // handlerMethods whose first parameter is the message type (IRequestHandler<T>.Handle, OnHandle, Consume, ...).
+    Regex? dispatchMethods = new("^(Send|SendAsync|InvokeAsync|Request|RequestAsync)$");
+    Regex handlerMethods = new("^(Handle|HandleAsync|OnHandle|Consume|ConsumeAsync)$");
+    Dictionary<TypeNode, List<MethodMetricNode>>? handlersByMessage;
     readonly List<ModuleRule> moduleRules = new();
     readonly List<EntryRule> entryRules = new();
     readonly List<CounterRule> counters = new();
@@ -199,6 +239,10 @@ sealed class FootprintAnalyzer
     readonly Dictionary<TypeNode, List<DepEdge>> outEdges = new();
     readonly HashSet<TypeNode> entryTypes = new();
     readonly List<string> workspaceWarnings = new();
+    readonly List<ProjectDiagnostics> projectDiagnostics = new();
+    readonly Dictionary<TypeNode, int> reachEntries = new();
+    // classes other classes get injected (constructor or endpoint lambda): services, not data types
+    readonly HashSet<TypeNode> injected = new();
 
     public async Task<string> RunAsync(string configPath)
     {
@@ -236,6 +280,10 @@ sealed class FootprintAnalyzer
         foreach (var x in Arr(c, "unwrapGenerics")) unwrap.Add(x.GetString()!);
         var li = Str(c, "lambdaDepsInvocation");
         if (li != null) lambdaInvocation = new Regex(li);
+        if (c.TryGetProperty("dispatchMethods", out var dm))
+            dispatchMethods = dm.ValueKind == JsonValueKind.String && dm.GetString() is { Length: > 0 } dms ? new Regex(dms) : null;
+        var hm = Str(c, "handlerMethods");
+        if (!string.IsNullOrWhiteSpace(hm)) handlerMethods = new Regex(hm);
         foreach (var m in Arr(c, "modules"))
         {
             var id = Str(m, "id")!;
@@ -311,36 +359,75 @@ sealed class FootprintAnalyzer
         return selected;
     }
 
-    static void EnsureRestored(List<string> csprojs)
+    static (int ExitCode, string Output) RunDotnet(params string[] arguments)
     {
-        var needRestore = csprojs.Where(p =>
+        var psi = new ProcessStartInfo("dotnet")
         {
-            var dir = Path.GetDirectoryName(p)!;
-            return !File.Exists(Path.Combine(dir, "obj", "project.assets.json"));
-        }).ToList();
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        foreach (var a in arguments) psi.ArgumentList.Add(a);
+        using var proc = Process.Start(psi)!;
+        var stdout = proc.StandardOutput.ReadToEndAsync();
+        var stderr = proc.StandardError.ReadToEndAsync();
+        proc.WaitForExit();
+        return (proc.ExitCode, (stdout.Result + "\n" + stderr.Result).Trim());
+    }
 
+    // The NuGet global packages folder, used as the only package source for an offline restore.
+    static string? GlobalPackagesFolder()
+    {
+        var env = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
+        if (!string.IsNullOrWhiteSpace(env) && Directory.Exists(env)) return env;
+        var (code, output) = RunDotnet("nuget", "locals", "global-packages", "--list");
+        if (code == 0)
+        {
+            var m = Regex.Match(output, @"global-packages:\s*(.+)$", RegexOptions.Multiline);
+            if (m.Success && Directory.Exists(m.Groups[1].Value.Trim())) return m.Groups[1].Value.Trim();
+        }
+        var home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
+        return Directory.Exists(home) ? home : null;
+    }
+
+    // Projects without obj/project.assets.json cannot be compiled. By default they are restored from the local
+    // NuGet cache only, so nothing goes over the network; with --restore, from the configured package sources.
+    void EnsureRestored(List<string> csprojs)
+    {
+        var needRestore = csprojs
+            .Where(p => !File.Exists(Path.Combine(Path.GetDirectoryName(p)!, "obj", "project.assets.json")))
+            .ToList();
+        if (needRestore.Count == 0) return;
+
+        string? cache = onlineRestore ? null : GlobalPackagesFolder();
         foreach (var csproj in needRestore)
         {
-            var dir = Path.GetDirectoryName(csproj)!;
-            if (File.Exists(Path.Combine(dir, "obj", "project.assets.json"))) continue;
-            Console.Error.WriteLine($"Restoring {Path.GetFileName(csproj)}...");
-            var psi = new ProcessStartInfo("dotnet", $"restore \"{csproj}\" --nologo -v quiet")
+            // an earlier restore may have restored this one as a project reference
+            if (File.Exists(Path.Combine(Path.GetDirectoryName(csproj)!, "obj", "project.assets.json"))) continue;
+            var name = Path.GetFileName(csproj);
+            if (!onlineRestore && cache == null)
             {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false
-            };
-            using var proc = Process.Start(psi);
-            if (proc != null)
+                Warn($"{name} is not restored and no local NuGet cache was found. Run `dotnet restore` or pass -Restore.");
+                continue;
+            }
+            Console.Error.WriteLine(onlineRestore ? $"Restoring {name}..." : $"Restoring {name} from the local NuGet cache (offline)...");
+            var args = new List<string> { "restore", csproj, "--nologo", "-v", "quiet" };
+            if (!onlineRestore) args.AddRange(new[] { "--source", cache! });
+            var (code, output) = RunDotnet(args.ToArray());
+            if (code != 0)
             {
-                proc.WaitForExit();
-                if (proc.ExitCode != 0)
-                {
-                    var err = proc.StandardError.ReadToEnd();
-                    Console.Error.WriteLine($"Warning: restore failed for {Path.GetFileName(csproj)}: {err.Trim()}");
-                }
+                var first = output.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)) ?? output;
+                Warn(onlineRestore
+                    ? $"restore failed for {name}: {first}"
+                    : $"offline restore failed for {name} (packages missing from the local NuGet cache?): {first} Run `dotnet restore` yourself or pass -Restore to allow network access.");
             }
         }
+    }
+
+    void Warn(string message)
+    {
+        Console.Error.WriteLine("Warning: " + message);
+        workspaceWarnings.Add(message);
     }
 
     async Task LoadWorkspaceAsync()
@@ -387,6 +474,25 @@ sealed class FootprintAnalyzer
             var comp = await proj.GetCompilationAsync();
             if (comp == null) continue;
             compilations[proj.Id] = comp;
+
+            // Code that does not compile still gets analysed, but unresolved symbols drop out of the call trees,
+            // dependencies and metrics: report it so the numbers are not taken as exact.
+            // Warnings promoted by TreatWarningsAsErrors (nullable warnings, say) do not stop symbols from resolving.
+            var errors = comp.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error && !d.IsWarningAsError).ToList();
+            if (errors.Count > 0)
+            {
+                projectDiagnostics.Add(new ProjectDiagnostics
+                {
+                    Project = Path.GetFileNameWithoutExtension(proj.FilePath!),
+                    Errors = errors.Count,
+                    Samples = errors.Take(5).Select(d =>
+                    {
+                        var span = d.Location.GetLineSpan();
+                        var where = d.Location.IsInSource ? $"{RelPath(span.Path)}:{span.StartLinePosition.Line + 1}: " : "";
+                        return $"{where}{d.Id} {d.GetMessage()}";
+                    }).ToList()
+                });
+            }
             foreach (var tree in comp.SyntaxTrees)
             {
                 if (!string.IsNullOrEmpty(tree.FilePath) && IsIncludedPath(tree.FilePath))
@@ -475,7 +581,8 @@ sealed class FootprintAnalyzer
                     {
                         Path = rel,
                         Project = projName,
-                        SourceLines = text.Lines.Count
+                        SourceLines = text.Lines.Count,
+                        Chars = text.Length
                     };
                 }
             }
@@ -502,6 +609,7 @@ sealed class FootprintAnalyzer
                 assemblyMetrics.Add(new AssemblyMetricNode
                 {
                     Project = projName,
+                    Approximate = true,
                     Mi = pTypes.Count > 0 ? (int)Math.Round(pTypes.Average(t => t.Mi)) : 100,
                     Cc = pTypes.Sum(t => t.Cc),
                     Coupling = pTypes.SelectMany(t => t.CoupledTypeNames).Distinct(StringComparer.Ordinal).Count(),
@@ -558,6 +666,7 @@ sealed class FootprintAnalyzer
                     SourceLines = node.SourceLines,
                     ExecutableLines = node.ExecutableLines
                 };
+                (tn.Chars, tn.Lines) = DeclSize(namedType.DeclaringSyntaxReferences);
                 foreach (var ct in node.CoupledNamedTypes)
                     tn.CoupledTypeNames.Add(FullMetaName(ct));
                 foreach (var f in sourceFiles)
@@ -627,6 +736,7 @@ sealed class FootprintAnalyzer
             ExecutableLines = ch.ExecutableLines,
             MethodSymbol = ms
         };
+        (mm.Chars, mm.Lines) = DeclSize(ms.DeclaringSyntaxReferences, member: true);
 
         allMethods.Add(mm);
         methodBySymbol[ms] = mm;
@@ -670,6 +780,23 @@ sealed class FootprintAnalyzer
 
         allMethods.Add(mm);
         UpdateFileMetric(file, mm);
+    }
+
+    // Characters and lines of the declarations in included files: attributes and body, not leading comments.
+    // A primary constructor's declaration is its type, which is not the constructor's own size.
+    (int Chars, int Lines) DeclSize(IEnumerable<SyntaxReference> refs, bool member = false)
+    {
+        int chars = 0, lines = 0;
+        foreach (var r in refs)
+        {
+            if (!IsIncludedPath(r.SyntaxTree.FilePath)) continue;
+            var node = r.GetSyntax();
+            if (member && node is BaseTypeDeclarationSyntax) continue;
+            var span = node.GetLocation().GetLineSpan();
+            chars += node.Span.Length;
+            lines += span.EndLinePosition.Line - span.StartLinePosition.Line + 1;
+        }
+        return (chars, lines);
     }
 
     void UpdateFileMetric(string file, MethodMetricNode mm)
@@ -846,6 +973,7 @@ sealed class FootprintAnalyzer
             }
             outEdges[tn] = list;
             edges.AddRange(list);
+            foreach (var e in list.Where(e => e.Kind != "inherits")) injected.Add(e.To);
         }
     }
 
@@ -919,8 +1047,103 @@ sealed class FootprintAnalyzer
         public HashSet<TypeNode> Owners = new();
         public HashSet<TypeNode> Ifaces = new();
         public HashSet<TypeNode> Db = new();
+        public HashSet<TypeNode> Refs = new();
         public HashSet<MethodMetricNode> VisitedMethods = new();
+        public HashSet<TypeNode> Handlers = new();   // handler classes reached through a message bus
+        public int Dispatches;
     }
+
+    Dictionary<TypeNode, List<MethodMetricNode>> HandlersByMessage()
+    {
+        if (handlersByMessage != null) return handlersByMessage;
+        handlersByMessage = new();
+        foreach (var mm in allMethods)
+        {
+            if (mm.Kind != "method" || mm.IsStatic || mm.MethodSymbol is not { Parameters.Length: > 0 } ms || !handlerMethods.IsMatch(mm.Name)) continue;
+            if (!types.TryGetValue(mm.TypeId, out var owner) || !owner.IsClassLike || owner.IsAbstract) continue;
+            var msg = ResolveInternalType(ms.Parameters[0].Type, false);
+            if (msg == null || msg == owner || msg.Kind == "interface" && msg.Id == owner.Id) continue;
+            if (!handlersByMessage.TryGetValue(msg, out var list)) handlersByMessage[msg] = list = new();
+            if (!list.Contains(mm)) list.Add(mm);
+        }
+        return handlersByMessage;
+    }
+
+    // The handlers a bus call reaches: those of each argument's type (and its base types and interfaces).
+    List<MethodMetricNode> DispatchTargets(InvocationExpressionSyntax inv, SemanticModel sm)
+    {
+        var res = new List<MethodMetricNode>();
+        var map = HandlersByMessage();
+        foreach (var arg in inv.ArgumentList.Arguments)
+        {
+            if (sm.GetTypeInfo(arg.Expression).Type is not INamedTypeSymbol at) continue;
+            foreach (var t in new[] { at }.Concat(at.AllInterfaces).Concat(Bases(at)))
+                if (ResolveInternalType(t, false) is { } tn && map.TryGetValue(tn, out var hs))
+                    foreach (var h in hs) if (!res.Contains(h)) res.Add(h);
+            if (res.Count > 0) break;
+        }
+        return res;
+
+        static IEnumerable<INamedTypeSymbol> Bases(INamedTypeSymbol t) { for (var b = t.BaseType; b != null; b = b.BaseType) yield return b; }
+    }
+
+    // Data types a method needs to be understood (DTOs, entities, records, enums): every codebase type it names or
+    // gets values of, through locals, parameters, fields, properties, return values and generic arguments.
+    // Services are left out: they are reached through calls. So are interfaces, static helpers and DbContexts.
+    void CollectRefs(SyntaxNode syntax, SemanticModel sm, CallWalk w)
+    {
+        foreach (var sn in syntax.DescendantNodes().OfType<SimpleNameSyntax>())
+        {
+            var sym = sm.GetSymbolInfo(sn).Symbol;
+            ITypeSymbol? t = sym switch
+            {
+                ITypeSymbol ts => ts,
+                ILocalSymbol l => l.Type,
+                IParameterSymbol p => p.Type,
+                IFieldSymbol f => f.Type,
+                IPropertySymbol pr => pr.Type,
+                IMethodSymbol m when m.MethodKind != MethodKind.Constructor => m.ReturnType,
+                _ => null
+            };
+            AddRefType(t, w, 0);
+        }
+    }
+
+    void AddRefType(ITypeSymbol? t, CallWalk w, int depth)
+    {
+        if (t == null || depth > 4) return;
+        if (t is IArrayTypeSymbol arr) { AddRefType(arr.ElementType, w, depth + 1); return; }
+        if (t is not INamedTypeSymbol nt) return;
+        foreach (var arg in nt.TypeArguments) AddRefType(arg, w, depth + 1);
+        if (!bySymbol.TryGetValue(nt.OriginalDefinition, out var tn) && !types.TryGetValue(FullMetaName(nt.OriginalDefinition), out tn)) return;
+        if (tn.IsDbContext) { w.Db.Add(tn); return; }
+        if (tn.Kind == "interface" || tn.IsStatic) return;
+        if (tn.Kind == "class" && (tn.HasCtorDeps || injected.Contains(tn))) return;
+        w.Refs.Add(tn);
+    }
+
+    // Classes reachable from a class through its dependencies (constructor, endpoint lambda, inheritance),
+    // with the interfaces crossed on the way.
+    HashSet<TypeNode> Closure(TypeNode start, HashSet<TypeNode> ifaces)
+    {
+        var seen = new HashSet<TypeNode> { start };
+        var queue = new Queue<TypeNode>();
+        queue.Enqueue(start);
+        while (queue.Count > 0)
+        {
+            var t = queue.Dequeue();
+            if (!outEdges.TryGetValue(t, out var list)) continue;
+            foreach (var e in list)
+            {
+                if (e.Via != null) ifaces.Add(e.Via);
+                if (seen.Add(e.To)) queue.Enqueue(e.To);
+            }
+        }
+        return seen;
+    }
+
+    long FilesChars(IEnumerable<string> paths) => paths.Distinct(StringComparer.OrdinalIgnoreCase).Sum(p => fileMetrics.TryGetValue(p, out var f) ? (long)f.Chars : 0);
+    long FilesLines(IEnumerable<string> paths) => paths.Distinct(StringComparer.OrdinalIgnoreCase).Sum(p => fileMetrics.TryGetValue(p, out var f) ? f.SourceLines : 0);
 
     MethodMetricNode? ResolveMethodMetric(IMethodSymbol sym)
     {
@@ -1000,10 +1223,21 @@ sealed class FootprintAnalyzer
                 var tn = ResolveInternalType(ti, false);
                 if (tn != null && tn.IsDbContext) w.Db.Add(tn);
             }
+            CollectRefs(syntax, sm, w);
 
             foreach (var inv in syntax.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                foreach (var (target, via) in ResolveCallTargets(inv, sm, w))
+                var targets = ResolveCallTargets(inv, sm, w);
+                if (targets.Count == 0 && dispatchMethods != null && InvokedName(inv) is { } nm && dispatchMethods.IsMatch(nm))
+                {
+                    foreach (var h in DispatchTargets(inv, sm))
+                    {
+                        if (types.TryGetValue(h.TypeId, out var ht)) w.Handlers.Add(ht);
+                        w.Dispatches++;
+                        targets.Add((h, null));
+                    }
+                }
+                foreach (var (target, via) in targets)
                 {
                     if (via != null) w.Ifaces.Add(via);
                     if (target.Key != mm.Key)
@@ -1118,6 +1352,25 @@ sealed class FootprintAnalyzer
         long srcLines = w.VisitedMethods.Sum(m => m.SourceLines);
         long execLines = w.VisitedMethods.Sum(m => m.ExecutableLines);
 
+        // Context cost.
+        // Needed: the methods the entry point runs, plus the data types they use.
+        var refs = w.Refs.Where(r => !w.Owners.Contains(r)).ToList();
+        long neededChars = w.VisitedMethods.Sum(m => (long)m.Chars) + refs.Sum(r => (long)r.Chars);
+        long neededLines = w.VisitedMethods.Sum(m => (long)m.Lines) + refs.Sum(r => (long)r.Lines);
+        // Opened: the whole files of the classes on the call path, the interfaces crossed and the types used.
+        var openedFiles = w.Owners.SelectMany(o => o.Files)
+            .Concat(w.Ifaces.SelectMany(i => i.Files))
+            .Concat(refs.SelectMany(r => r.Files))
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(f => f, StringComparer.Ordinal).ToList();
+        // Reachable: the whole files of everything wired in through dependencies from the entry point's class.
+        var reachIfaces = new HashSet<TypeNode>();
+        var closure = Closure(tn, reachIfaces);
+        foreach (var h in w.Handlers) closure.UnionWith(Closure(h, reachIfaces));
+        var reachFiles = closure.SelectMany(t => t.Files).Concat(reachIfaces.SelectMany(i => i.Files))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var t in closure)
+            reachEntries[t] = reachEntries.GetValueOrDefault(t) + 1;
+
         return new
         {
             id,
@@ -1135,7 +1388,19 @@ sealed class FootprintAnalyzer
             executableLines = execLines,
             interfaces = w.Ifaces.Select(i => i.Id).OrderBy(x => x, StringComparer.Ordinal).ToList(),
             modules = w.Owners.Select(o => o.Module).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList(),
+            dispatches = w.Dispatches,
             dbContexts = w.Db.Select(d => d.Name).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList(),
+            needed = new { lines = neededLines, tokens = Tok(neededChars) },
+            opened = new { lines = FilesLines(openedFiles), tokens = Tok(FilesChars(openedFiles)), files = openedFiles },
+            reachable = new
+            {
+                lines = FilesLines(reachFiles),
+                tokens = Tok(FilesChars(reachFiles)),
+                files = reachFiles.Count,
+                types = closure.Count,
+                modules = closure.Select(t => t.Module).Distinct(StringComparer.Ordinal).Count()
+            },
+            refs = refs.Select(r => r.Id).OrderBy(x => x, StringComparer.Ordinal).ToList(),
             roots = rootKeys,
             calls = w.Calls.Select(c => c[0] + "|" + c[1]).Distinct(StringComparer.Ordinal).ToList()
         };
@@ -1152,9 +1417,16 @@ sealed class FootprintAnalyzer
         var depNodes = new HashSet<TypeNode>(edges.Select(e => e.From).Concat(edges.Select(e => e.To)));
         var fanIn = serviceEdges.GroupBy(e => e.To).ToDictionary(g => g.Key, g => g.Select(e => e.From).Distinct().Count());
 
+        // Module dependencies follow the source code, as in Robert C. Martin's metrics: a dependency through an
+        // interface belongs to the interface's module, not to the module of whatever implements it. A shared module
+        // that declares ITransactionParticipant does not depend on the modules whose DbContexts implement it.
+        // (Code it depends on and the class graph still follow the implementations: that is the wiring at runtime.)
+        var modEdges = serviceEdges.Select(e => new DepEdge { From = e.From, To = e.Via ?? e.To, Kind = e.Kind })
+            .DistinctBy(e => (e.From, e.To)).ToList();
+
         // Module dependency matrix
         var matrix = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
-        foreach (var e in serviceEdges)
+        foreach (var e in modEdges)
         {
             if (!matrix.TryGetValue(e.From.Module, out var row))
                 matrix[e.From.Module] = row = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -1173,7 +1445,7 @@ sealed class FootprintAnalyzer
         var classCycles = FindCycles(classAdj);
 
         var modAdj = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        foreach (var e in serviceEdges)
+        foreach (var e in modEdges)
         {
             if (e.From.Module == e.To.Module || sharedModules.Contains(e.To.Module)) continue;
             if (!modAdj.TryGetValue(e.From.Module, out var set))
@@ -1194,9 +1466,9 @@ sealed class FootprintAnalyzer
         {
             var mTypes = types.Values.Where(t => t.Module == mid).ToList();
             var mMethods = allMethods.Where(m => m.Module == mid).ToList();
-            var caClasses = serviceEdges.Where(e => e.To.Module == mid && e.From.Module != mid).Select(e => e.From).Distinct().Count();
-            var ceClasses = serviceEdges.Where(e => e.From.Module == mid && e.To.Module != mid).Select(e => e.To).Distinct().Count();
-            var crossOut = serviceEdges.Where(e => e.From.Module == mid && e.To.Module != mid && !sharedModules.Contains(e.To.Module)).Count();
+            var caClasses = modEdges.Where(e => e.To.Module == mid && e.From.Module != mid).Select(e => e.From).Distinct().Count();
+            var ceClasses = modEdges.Where(e => e.From.Module == mid && e.To.Module != mid).Select(e => e.To).Distinct().Count();
+            var crossOut = modEdges.Where(e => e.From.Module == mid && e.To.Module != mid && !sharedModules.Contains(e.To.Module)).Count();
             double? instability = (caClasses + ceClasses) > 0 ? Math.Round((double)ceClasses / (caClasses + ceClasses), 2) : null;
 
             int avgMi = mTypes.Count > 0 ? (int)Math.Round(mTypes.Average(t => t.Mi)) : 100;
@@ -1289,12 +1561,16 @@ sealed class FootprintAnalyzer
                 coupling = a.Coupling,
                 dit = a.Dit,
                 sourceLines = a.SourceLines,
-                executableLines = a.ExecutableLines
+                executableLines = a.ExecutableLines,
+                approximate = a.Approximate
             }).ToList(),
             totals = new
             {
                 projects = loadedProjects.Count,
                 files = fileMetrics.Count,
+                lines = fileMetrics.Values.Sum(f => f.SourceLines),
+                tokens = Tok(fileMetrics.Values.Sum(f => (long)f.Chars)),
+                compileErrors = projectDiagnostics.Sum(d => d.Errors),
                 sourceLines = totalSourceLines,
                 executableLines = totalExecutableLines,
                 types = types.Count,
@@ -1319,7 +1595,7 @@ sealed class FootprintAnalyzer
                 ditRed = nonEnumTypes.Count(t => t.Dit >= 6),
                 nodes = depNodes.Count,
                 edges = serviceEdges.Count,
-                crossModuleEdges = serviceEdges.Count(e => e.From.Module != e.To.Module && !sharedModules.Contains(e.To.Module)),
+                crossModuleEdges = modEdges.Count(e => e.From.Module != e.To.Module && !sharedModules.Contains(e.To.Module)),
                 moduleCycles = moduleCycles.Count,
                 classCycles = classCycles.Count,
                 unassigned = types.Values.Count(t => t.Module == "unassigned"),
@@ -1343,6 +1619,9 @@ sealed class FootprintAnalyzer
                     isDbContext = t.IsDbContext,
                     isEntryPoint = entryTypes.Contains(t),
                     inDepGraph = depNodes.Contains(t),
+                    reachEntries = reachEntries.GetValueOrDefault(t),
+                    lines = t.Lines,
+                    tokens = Tok(t.Chars),
                     mi = t.Mi,
                     cc = t.Cc,
                     coupling = t.Coupling,
@@ -1384,6 +1663,7 @@ sealed class FootprintAnalyzer
                     project = f.Project,
                     module = f.Module,
                     sourceLines = f.SourceLines,
+                    tokens = Tok(f.Chars),
                     executableLines = f.ExecutableLines,
                     sumCc = f.SumCc,
                     maxCc = f.MaxCc,
@@ -1406,6 +1686,7 @@ sealed class FootprintAnalyzer
             },
             counters = counterResults,
             entries,
+            diagnostics = projectDiagnostics.Select(d => new { project = d.Project, errors = d.Errors, samples = d.Samples }).ToList(),
             warnings = workspaceWarnings.Distinct(StringComparer.Ordinal).Take(20).ToList()
         };
 

@@ -10,7 +10,7 @@
     --plane: #f3f4f6; --surface: #ffffff; --surface-2: #f8f9fa; --ink: #141b24; --ink-2: #55606e;
     --rule: #dde2e8; --rule-2: #c5ccd5;
     --accent: #1a62bd; --wash: rgba(26, 98, 189, .07); --sel: rgba(26, 98, 189, .14);
-    --bar: #257de0; --bar-before: #94a0ae; --track: #e6eaef; --heat: 37, 125, 224;
+    --bar: #257de0; --bar-before: #94a0ae; --bar-deps: #7a5bc7; --track: #e6eaef; --heat: 37, 125, 224;
     --good: #137333; --good-bg: rgba(19, 115, 51, .11);
     --warn: #b06000; --warn-bg: rgba(217, 119, 6, .14);
     --bad: #c5221f; --bad-bg: rgba(197, 34, 31, .12);
@@ -24,7 +24,7 @@
       --plane: #11151b; --surface: #181e26; --surface-2: #1f2630; --ink: #e8edf2; --ink-2: #98a4b2;
       --rule: #28313c; --rule-2: #394452;
       --accent: #68aaf5; --wash: rgba(104, 170, 245, .09); --sel: rgba(104, 170, 245, .18);
-      --bar: #3b8eed; --bar-before: #626e7c; --track: #252d37; --heat: 59, 142, 237;
+      --bar: #3b8eed; --bar-before: #626e7c; --bar-deps: #9d84e8; --track: #252d37; --heat: 59, 142, 237;
       --good: #4ade80; --good-bg: rgba(74, 222, 128, .13);
       --warn: #fbbf24; --warn-bg: rgba(251, 191, 36, .14);
       --bad: #f87171; --bad-bg: rgba(248, 113, 113, .16);
@@ -35,7 +35,7 @@
     --plane: #11151b; --surface: #181e26; --surface-2: #1f2630; --ink: #e8edf2; --ink-2: #98a4b2;
     --rule: #28313c; --rule-2: #394452;
     --accent: #68aaf5; --wash: rgba(104, 170, 245, .09); --sel: rgba(104, 170, 245, .18);
-    --bar: #3b8eed; --bar-before: #626e7c; --track: #252d37; --heat: 59, 142, 237;
+    --bar: #3b8eed; --bar-before: #626e7c; --bar-deps: #9d84e8; --track: #252d37; --heat: 59, 142, 237;
     --good: #4ade80; --good-bg: rgba(74, 222, 128, .13);
     --warn: #fbbf24; --warn-bg: rgba(251, 191, 36, .14);
     --bad: #f87171; --bad-bg: rgba(248, 113, 113, .16);
@@ -67,7 +67,7 @@
   #nav button:hover { color: var(--ink); }
   #nav button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
 
-  main { padding: 18px 0 72px; }
+  main.page { padding-top: 22px; padding-bottom: 72px; }
   section[role="tabpanel"] { display: none; }
   section[role="tabpanel"].on { display: block; }
   h2 { font: 600 18px/1.3 var(--display); margin: 28px 0 10px; }
@@ -87,7 +87,7 @@
 
   /* KPI summary strip */
   .kpi-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 4px 0 22px; }
-  .kpi { text-align: left; width: 100%; background: var(--surface); border: 1px solid var(--rule); border-radius: 7px; padding: 14px 16px; color: inherit; font: inherit; cursor: pointer; transition: border-color .12s, background .12s; }
+  .kpi { text-align: left; width: 100%; background: var(--surface); border: 1px solid var(--rule); border-radius: 7px; padding: 14px 16px; color: inherit; font: inherit; cursor: pointer; transition: border-color .12s, background .12s; display: flex; flex-direction: column; justify-content: flex-start; }
   .kpi:hover { border-color: var(--accent); background: var(--wash); }
   .kpi .k-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .kpi .k-label { font-size: 11px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
@@ -158,19 +158,32 @@
 
   /* SVG module graph */
   .svg-wrap { background: var(--surface); border: 1px solid var(--rule); border-radius: 7px; padding: 10px; overflow: auto; }
-  .svg-wrap svg { width: 100%; height: auto; display: block; max-height: 440px; }
+  .svg-wrap svg.graph { width: 100%; height: auto; display: block; max-height: 680px; }
+  .graph-legend span { display: inline-flex; align-items: center; }
   .g-node { cursor: pointer; }
   .g-node rect { fill: var(--surface-2); stroke: var(--rule-2); stroke-width: 1.5; rx: 7; }
   .g-node.shared rect { stroke-dasharray: 4 3; }
-  .g-node.cycle rect { stroke: var(--bad); fill: var(--bad-bg); }
+  .g-node.cycle rect { stroke: var(--bad); fill: var(--surface-2); stroke-width: 2; }
   .g-node.selected rect, .g-node:hover rect { stroke: var(--accent); stroke-width: 2.2; }
   .g-node text { fill: var(--ink); font: 600 12px var(--text); pointer-events: none; }
   .g-node text.sub-t { fill: var(--ink-2); font: 11px var(--text); }
-  .g-edge { fill: none; stroke: var(--accent); stroke-opacity: .6; cursor: pointer; }
-  .g-edge.shared { stroke: var(--ink-2); stroke-dasharray: 4 3; stroke-opacity: .45; }
-  .g-edge.cycle { stroke: var(--bad); stroke-opacity: .9; }
+  .g-edge { fill: none; stroke: var(--accent); stroke-opacity: .55; cursor: pointer; transition: stroke-opacity .12s; }
+  .g-edge.shared { stroke: var(--ink-2); stroke-opacity: .35; }
+  .g-edge.cycle { stroke: var(--bad); stroke-opacity: .75; }
+  .g-edge.up { stroke-dasharray: 6 4; }
+  .g-edge.back { stroke: var(--warn); stroke-opacity: .85; }
   .g-edge:hover { stroke-opacity: 1; }
-  .g-elbl { font: 600 10.5px var(--text); fill: var(--ink); pointer-events: none; }
+  .g-hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
+  .g-lbl { pointer-events: none; display: none; }
+  .g-lbl rect { fill: var(--surface); stroke: var(--rule-2); }
+  .g-lbl text { font: 600 11px var(--text); fill: var(--ink); }
+  .graph.focus .g-edge { stroke-opacity: .07; }
+  .graph.focus .g-edge.hot { stroke-opacity: 1; }
+  .graph.focus .g-lbl.hot { display: inline; }
+  .graph.focus .g-node { opacity: .3; }
+  .graph.focus .g-node.hot { opacity: 1; }
+  .graph-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 12px; color: var(--ink-2); margin: 8px 2px 0; }
+  .graph-legend svg { vertical-align: middle; margin-right: 6px; }
 
   /* matrix */
   .matrix th, .matrix td { text-align: center; min-width: 60px; padding: 7px 9px; border: 1px solid var(--rule); }
@@ -197,10 +210,51 @@
   .pair-row .fl.after { background: var(--bar); }
   .pair-row .num { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 
+  /* context cost: Needed / Opened / Reachable on one shared scale */
+  .cost { background: var(--surface); border: 1px solid var(--rule); border-radius: 7px; padding: 14px 18px; margin: 0 0 22px; }
+  .cost.clickable { cursor: pointer; }
+  .cost.clickable:hover { border-color: var(--accent); }
+  .cost h3 { font: 600 15px/1.3 var(--display); margin: 0 0 6px; display: flex; justify-content: space-between; gap: 8px; }
+  .cost .lead { font-size: 16px; line-height: 1.55; margin: 0 0 12px; max-width: 980px; }
+  .cost .lead b { font-weight: 650; }
+  .cost-row { display: grid; grid-template-columns: 150px 1fr 290px; gap: 12px; align-items: center; margin: 8px 0; font-size: 13px; }
+  .cost-row .trk { height: 12px; background: var(--track); border-radius: 3px; overflow: hidden; }
+  .cost-row .fl { display: block; height: 100%; border-radius: 3px; background: var(--bar); }
+  .cost-row .trk.read { height: 14px; background: color-mix(in srgb, var(--bar) 28%, var(--track)); }
+  .cost-key { font-size: 12px; color: var(--ink-2); margin: 2px 0 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .cost-key .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--bar); }
+  .cost-key .sw.rest { background: color-mix(in srgb, var(--bar) 28%, var(--track)); margin-left: 14px; }
+  .cost-deps { font-size: 13px; margin: 6px 0 0; }
+  .cost-deps b { font-weight: 600; }
+  .cost-row .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .cost-row .num b { font-weight: 600; }
+  .detail .cost-row { grid-template-columns: auto 1fr; gap: 6px 10px; margin: 6px 0; }
+  .detail .cost-row .trk { grid-column: 1 / -1; grid-row: 2; }
+  .help { font: 500 12px var(--text); color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
+  .help:hover { text-decoration: underline; }
+  h2 .help { margin-left: 10px; }
+
+  /* guide */
+  .guide { max-width: 860px; }
+  .guide section { background: var(--surface); border: 1px solid var(--rule); border-radius: 7px; padding: 18px 22px; margin: 0 0 16px; scroll-margin-top: 60px; }
+  .guide h2 { margin: 0 0 8px; }
+  .guide h3 { font: 600 15px/1.3 var(--display); margin: 16px 0 6px; }
+  .guide p, .guide li { line-height: 1.6; }
+  .guide p { margin: 6px 0; }
+  .guide ul { padding-left: 20px; margin: 6px 0; }
+  .guide table { margin: 8px 0; }
+  .guide .ex { background: var(--surface-2); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; margin: 10px 0; font: 12.5px/1.6 var(--code); white-space: pre; overflow-x: auto; }
+  .guide .ex .run { color: var(--accent); font-weight: 600; }
+  .guide .ex .dim { color: var(--ink-2); }
+  .guide .verdict { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; margin: 10px 0; }
+  .guide-toc { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 16px; font-size: 13px; }
+  .alert { background: var(--bad-bg); border: 1px solid var(--bad); color: var(--ink); border-radius: 7px; padding: 12px 16px; margin: 0 0 18px; font-size: 13px; }
+  .alert b { color: var(--bad); }
+  .alert ul { margin: 6px 0 0; padding-left: 18px; }
+
   .legend-bar { margin-top: 22px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; font-size: 12px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 10px 22px; }
   .legend-bar b { color: var(--ink); }
 
-  #tip { position: fixed; z-index: 20; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--rule-2); border-radius: 5px; padding: 7px 10px; font-size: 12.5px; max-width: 360px; display: none; box-shadow: 0 3px 12px rgba(0,0,0,.15); }
 
   @media (max-width: 1050px) {
     .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -232,8 +286,9 @@
   <section role="tabpanel" id="s-deps"></section>
   <section role="tabpanel" id="s-entries"></section>
   <section role="tabpanel" id="s-git"></section>
+  <section role="tabpanel" id="s-guide"></section>
 </main>
-<div id="tip" role="tooltip"></div>
+
 <script>const DATA = /*__DATA__*/null; const COMPARE = /*__COMPARE__*/null;</script>
 <script>
 (function () {
@@ -248,6 +303,33 @@
   const fmt2 = n => n == null ? '—' : Number(n).toFixed(2);
   const short = id => String(id || '').split('.').pop().replace(/`\d+$/, '');
   const dateStr = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const median = a => { const s = a.filter(x => x != null).sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(0.5 * (s.length - 1) + 0.5))] : null; };
+  const hasCost = g => (g.entries || []).length > 0 && g.entries[0].opened != null;
+  // The three context cost measures, in plain words (graph.json keeps the keys needed / opened / reachable)
+  const COST = { needed: 'Code it runs', opened: 'Code you read', reachable: 'Code it depends on' };
+  const nFiles = (e, k) => k === 'opened' ? e.opened.files.length : k === 'reachable' ? e.reachable.files : null;
+  const costMedians = g => hasCost(g) ? Object.fromEntries(['needed', 'opened', 'reachable'].map(k =>
+    [k, { lines: median(g.entries.map(e => e[k].lines)), tokens: median(g.entries.map(e => e[k].tokens)), files: median(g.entries.map(e => nFiles(e, k))) }])) : null;
+  const plural = (n, w) => `${fmt(n)} ${n === 1 ? w : w.endsWith('y') ? w.slice(0, -1) + 'ies' : w.endsWith('s') ? w + 'es' : w + 's'}`;
+  // One bar: the code you read, with the part that runs filled in. Code it depends on is a different measure, so it
+  // gets no bar on the same scale: it is put against the size of the whole codebase instead.
+  const costBars = c => {
+    const run = Math.min(100, 100 * c.needed.lines / Math.max(1, c.opened.lines));
+    const ratio = c.needed.lines > 0 ? c.opened.lines / c.needed.lines : 0;
+    const share = G.totals && G.totals.lines ? 100 * c.reachable.lines / G.totals.lines : null;
+    const pct = v => v >= 10 ? Math.round(v) + '%' : v >= 1 ? v.toFixed(1).replace(/.0$/, '') + '%' : 'under 1%';
+    return `<div class="cost-row"><span>${COST.opened}</span><span class="trk read"><span class="fl" style="width:${run.toFixed(1)}%"></span></span>
+        <span class="num"><b>${plural(c.opened.lines, 'line')}</b>${c.opened.files != null ? ` in ${plural(c.opened.files, 'file')}` : ''} · ${fmt(c.opened.tokens)} tokens</span></div>
+      <div class="cost-key"><span class="sw run"></span><span>${COST.needed}: <b>${plural(c.needed.lines, 'line')}</b>${ratio >= 1.05 ? `, 1 in ${ratio < 10 ? ratio.toFixed(1).replace(/.0$/, '') : Math.round(ratio)} of the lines you read` : ''}</span>
+        <span class="sw rest"></span><span>read but not run: ${plural(Math.max(0, c.opened.lines - c.needed.lines), 'line')}</span></div>
+      <div class="cost-deps">${COST.reachable}: <b>${plural(c.reachable.lines, 'line')}</b>${c.reachable.files != null ? ` in ${plural(c.reachable.files, 'file')}` : ''} · ${fmt(c.reachable.tokens)} tokens${share != null ? ` · ${pct(share)} of the codebase` : ''}</div>`;
+  };
+  const entryCost = e => ({
+    needed: { lines: e.needed.lines, tokens: e.needed.tokens, files: null },
+    opened: { lines: e.opened.lines, tokens: e.opened.tokens, files: e.opened.files.length },
+    reachable: { lines: e.reachable.lines, tokens: e.reachable.tokens, files: e.reachable.files }
+  });
+  const tokenNote = (M.tokens && M.tokens.note) ? `Tokens ${esc(M.tokens.note)}.` : '';
 
   // Standard Visual Studio Enterprise thresholds
   const miStatus = v => v < 10 ? 'bad' : v < 20 ? 'warn' : 'good';
@@ -293,22 +375,18 @@
   $('#title').textContent = M.name;
   document.title = `Footprint: ${M.name}`;
   const made = M.version ? (M.url ? ` · <a href="${esc(M.url)}" target="_blank" rel="noopener">Footprint ${esc(M.version)}</a>` : ` · Footprint ${esc(M.version)}`) : '';
-  $('#subtitle').innerHTML = `Commit ${esc(M.commit)}${M.commitDate ? ` (${dateStr(M.commitDate)})` : ''} · Generated ${esc(M.generatedAt)}${made} · Roslyn CodeAnalysisMetricData (Visual Studio Enterprise formulas)`;
+  $('#subtitle').innerHTML = `Commit ${esc(M.commit)}${M.commitDate ? ` (${dateStr(M.commitDate)})` : ''} · Generated ${esc(M.generatedAt)}${made}${M.tokens && M.tokens.note ? ` · Tokens ${esc(M.tokens.note)}` : ''}`;
 
-  // Tooltip
-  const tip = $('#tip');
-  document.addEventListener('mouseover', e => {
-    const el = e.target.closest('[data-tip]');
-    if (!el) { tip.style.display = 'none'; return; }
-    tip.innerHTML = el.dataset.tip;
-    tip.style.display = 'block';
-  });
-  document.addEventListener('mousemove', e => {
-    if (tip.style.display !== 'block') return;
-    const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8);
-    const y = e.clientY + 18 + tip.offsetHeight > innerHeight ? e.clientY - tip.offsetHeight - 10 : e.clientY + 18;
-    tip.style.left = x + 'px'; tip.style.top = y + 'px';
-  });
+  // "What is this?" links open the Guide tab at the right section
+  const helpLink = (sec, text = 'What is this?') => `<button class="help" data-guide="${sec}">${text}</button>`;
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-guide]');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    show('guide');
+    const target = document.getElementById('guide-' + b.dataset.guide);
+    if (target) target.scrollIntoView({ block: 'start' });
+  }, true);
 
   // Tabs
   let tabs = [], activeTab = 'summary';
@@ -318,6 +396,7 @@
     tabs.push(['summary', 'Summary'], ['metrics', 'Code Metrics'], ['deps', 'Dependencies']);
     if ((G.entries || []).length > 0) tabs.push(['entries', 'Entry Points']);
     if (M.git) tabs.push(['git', 'Git History']);
+    tabs.push(['guide', 'Guide']);
     $('#nav').innerHTML = tabs.map(([id, l]) => `<button role="tab" id="tab-${id}" aria-controls="s-${id}" data-t="${id}">${l}</button>`).join('');
     $('#btn-compare').classList.toggle('active', !!BASE);
     $('#btn-compare').textContent = BASE ? 'Change comparison…' : 'Compare snapshot…';
@@ -352,7 +431,7 @@
         return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''))) * dir;
       });
       el.innerHTML = `<table><thead><tr>${cols.map(c =>
-        `<th class="${c.n ? 'n' : ''}"${c.k === key ? ` aria-sort="${dir > 0 ? 'ascending' : 'descending'}"` : ''}><button data-k="${c.k}"${c.tip ? ` data-tip="${esc(c.tip)}"` : ''}>${esc(c.h)}${c.k === key ? (dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`
+        `<th class="${c.n ? 'n' : ''}"${c.k === key ? ` aria-sort="${dir > 0 ? 'ascending' : 'descending'}"` : ''}><button data-k="${c.k}">${esc(c.h)}${c.k === key ? (dir > 0 ? ' ▲' : ' ▼') : ''}</button></th>`
       ).join('')}</tr></thead><tbody>${sorted.map(r =>
         `<tr class="${opts.onRow ? 'row' : ''}" data-i="${rows.indexOf(r)}"${opts.onRow ? ` tabindex="0" aria-selected="${r === sel}"` : ''}>${cols.map(c => `<td class="${c.n ? 'n' : ''}">${c.f ? c.f(r) : esc(c.v(r))}</td>`).join('')}</tr>`
       ).join('')}</tbody></table>`;
@@ -423,6 +502,15 @@
       ['Module dependency cycles', bT.moduleCycles, aT.moduleCycles, true, 0],
       ['Class dependency cycles', bT.classCycles, aT.classCycles, true, 0]
     ];
+    const bCost = costMedians(BASE.graph), aCost = costMedians(CURR.graph);
+    if (bCost && aCost) {
+      rows.unshift(
+        ['Code it runs per entry point (median lines)', bCost.needed.lines, aCost.needed.lines, true, 0],
+        ['Code you read per entry point (median lines)', bCost.opened.lines, aCost.opened.lines, true, 0],
+        ['Code you read per entry point (median tokens)', bCost.opened.tokens, aCost.opened.tokens, true, 0],
+        ['Code it depends on per entry point (median lines)', bCost.reachable.lines, aCost.reachable.lines, true, 0]
+      );
+    }
     if (bM.git && aM.git && bM.git.prodProjects && aM.git.prodProjects) {
       rows.push(
         ['Merged PRs: production projects (median)', bM.git.prodProjects.median, aM.git.prodProjects.median, true, 0],
@@ -442,6 +530,8 @@
       <div><button class="btn" id="cmp-swap">Swap</button> <button class="btn" id="cmp-clear">Clear</button></div>
     </div>
     <div class="paired">
+      ${bCost && aCost ? pairCard('Code you read to change one thing (median)', bCost.opened.lines, aCost.opened.lines, 'lines', true)
+        + pairCard('Code it depends on (median)', bCost.reachable.lines, aCost.reachable.lines, 'lines', true) : ''}
       ${pairCard('Maintainability Index (higher is better)', bT.mi, aT.mi, '/ 100', false)}
       ${pairCard('Cyclomatic Complexity (total)', bT.cc, aT.cc, 'CC', true)}
       ${pairCard('Max Class Coupling', bT.maxCoupling, aT.maxCoupling, 'types', true)}
@@ -494,6 +584,15 @@
     const ccCls = t.ccRed > 0 ? 'bad' : t.ccYellow > 0 ? 'warn' : ccStatus(t.maxMethodCc);
     const cpCls = t.couplingRed > 0 ? 'bad' : t.couplingYellow > 0 ? 'warn' : cpStatus(t.maxCoupling);
     const cycCls = cyclesTotal > 0 ? 'bad' : 'good';
+    // A cycle in plain words: which modules, and what it means
+    const cycleSentence = (() => {
+      const mc = G.cycles?.modules || [], cc = G.cycles?.classes || [];
+      const names = c => { const n = c.map(id => modName[id] || id); return n.length > 4 ? n.slice(0, 3).join(', ') + ` and ${n.length - 3} more` : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]; };
+      const parts = [];
+      if (mc.length) parts.push(mc.map(c => `${names(c)} depend on each other in a loop`).join('; ') + ': none can change or be tested alone.');
+      if (cc.length) parts.push(`${plural(cc.length, 'group')} of classes depend on each other in a loop.`);
+      return parts.length ? parts.join(' ') : 'No modules or classes depend on each other in a loop.';
+    })();
 
     const methodsOnly = (G.methods || []).filter(m => m.kind !== 'property');
     const worstMi = [...methodsOnly].sort((a, b) => a.mi - b.mi || b.cc - a.cc).slice(0, 10);
@@ -503,40 +602,58 @@
     const clsCycles = G.cycles?.classes || [];
     const hotspots = (M.hotspots || []).slice(0, 10);
 
-    let h = `<div class="kpi-strip">
+    let h = '';
+    if (t.compileErrors > 0) {
+      h += `<div class="alert"><b>The code did not compile: ${fmt(t.compileErrors)} error(s).</b> Calls, dependencies and types that did not resolve are missing, so these numbers are lower than they should be. Restore and build the solution (or run with <span class="code">-Restore</span>) and run again.
+        <ul>${(G.diagnostics || []).map(d => `<li><b>${esc(d.project)}</b>: ${fmt(d.errors)} error(s)${d.samples && d.samples[0] ? ` — <span class="code">${esc(d.samples[0])}</span>` : ''}</li>`).join('')}</ul></div>`;
+    }
+    const cost = costMedians(G);
+    if (cost) {
+      const worst = [...G.entries].sort((a, b) => b.opened.lines - a.opened.lines)[0];
+      h += `<div class="cost">
+        <h3><span>How much code do you have to read to change one thing?</span>${helpLink('cost', 'How is this measured?')}</h3>
+        <p class="lead">To change a typical feature you read <b>${plural(cost.opened.lines, 'line')} in ${plural(cost.opened.files, 'file')}</b>.
+          Only <b>${plural(cost.needed.lines, 'line')}</b> of that actually run for the feature.
+          Through its dependencies it is wired to <b>${plural(cost.reachable.lines, 'line')}</b> that a change could affect.</p>
+        ${costBars(cost)}
+        <p class="sub" style="margin:10px 0 0">"Typical" is the median of ${plural(G.entries.length, 'entry point')} (controller actions, endpoints, jobs, handlers).
+          The largest: <button class="link-btn code" data-jump="entries">${esc(worst.id)}</button>, ${plural(worst.opened.lines, 'line')} in ${plural(worst.opened.files.length, 'file')}.
+          ${tokenNote} Smaller is better.</p></div>`;
+    }
+    h += `<div class="kpi-strip">
       <button class="kpi" data-jump="metrics">
         <div class="k-top"><span class="k-label">Maintainability Index</span>${badge(miCls === 'good' ? 'Good' : miCls === 'warn' ? 'Warning' : 'Low', miCls)}</div>
         <div class="k-val">${fmt(t.mi)} <span class="sub">/ 100</span></div>
-        <div class="k-sub">Min method: ${t.minMethodMi} · Red: ${t.miRed} · Yellow: ${t.miYellow}</div>
+        <div class="k-sub">How easy the code is to maintain; higher is better. ${t.miRed ? `${plural(t.miRed, 'method')} ${t.miRed === 1 ? 'is' : 'are'} hard to maintain (below 10).` : `No method is hard to maintain; the lowest scores ${t.minMethodMi}.`}</div>
       </button>
       <button class="kpi" data-jump="metrics">
         <div class="k-top"><span class="k-label">Cyclomatic Complexity</span>${badge('Max ' + t.maxMethodCc, ccCls)}</div>
         <div class="k-val">${fmt(t.cc)}</div>
-        <div class="k-sub">Red (>20): ${t.ccRed} · Yellow (11–20): ${t.ccYellow}</div>
+        <div class="k-sub">Decision points (if, loop, case) in all the code. ${t.ccRed ? `${plural(t.ccRed, 'method')} ${t.ccRed === 1 ? 'has' : 'have'} more than 20: hard to test.` : 'No method has more than 20.'}${t.ccYellow ? ` ${fmt(t.ccYellow)} more ${t.ccYellow === 1 ? 'has' : 'have'} 11–20.` : ''}</div>
       </button>
       <button class="kpi" data-jump="deps">
         <div class="k-top"><span class="k-label">Class Coupling</span>${badge('Max ' + t.maxCoupling, cpCls)}</div>
         <div class="k-val">${fmt1(t.avgCoupling)} <span class="sub">avg</span></div>
-        <div class="k-sub">Red (>30): ${t.couplingRed} · Yellow (16–30): ${t.couplingYellow}</div>
+        <div class="k-sub">How many other types a class uses, on average. ${t.couplingRed ? `${plural(t.couplingRed, 'class')} ${t.couplingRed === 1 ? 'uses' : 'use'} more than 30: they break when any of them changes.` : 'No class uses more than 30.'}</div>
       </button>
       <button class="kpi" data-jump="deps">
         <div class="k-top"><span class="k-label">Dependency Cycles</span>${badge(cyclesTotal === 0 ? 'Clean' : cyclesTotal + ' found', cycCls)}</div>
         <div class="k-val">${cyclesTotal}</div>
-        <div class="k-sub">${t.moduleCycles} module · ${t.classCycles} class · ${t.crossModuleEdges} cross-module</div>
+        <div class="k-sub">${cycleSentence} ${t.crossModuleEdges ? `${plural(t.crossModuleEdges, 'dependency')} between modules.` : 'No dependencies between modules.'}</div>
       </button>
       <button class="kpi" data-jump="metrics">
         <div class="k-top"><span class="k-label">Codebase</span><span class="badge flat">${t.projects} proj</span></div>
         <div class="k-val">${fmt(t.sourceLines)} <span class="sub">SLOC</span></div>
-        <div class="k-sub">${fmt(t.executableLines)} exec · ${fmt(t.files)} files · ${fmt(t.types)} types</div>
+        <div class="k-sub">${fmt(t.executableLines)} exec · ${fmt(t.files)} files · ${fmt(t.types)} types${t.tokens != null ? ` · ${fmt(t.tokens)} tokens` : ''}</div>
       </button>
     </div>`;
 
     if ((G.assemblies || []).length > 0) {
-      h += `<h2>Assemblies (Visual Studio Code Metrics)</h2>
+      h += `<h2>Assemblies (Visual Studio Code Metrics)${helpLink('metrics')}</h2>
       <div class="frame"><table><thead><tr>
         <th>Project</th><th class="n">MI (0–100)</th><th class="n">Cyclomatic Complexity</th><th class="n">Class Coupling</th><th class="n">Depth of Inheritance</th><th class="n">Source Lines</th><th class="n">Executable Lines</th>
       </tr></thead><tbody>${G.assemblies.map(a => `<tr>
-        <td class="code"><b>${esc(a.project)}</b></td>
+        <td class="code"><b>${esc(a.project)}</b>${a.approximate ? ` <span class="badge flat">≈ approx.</span> ${helpLink('approx', 'why?')}` : ''}</td>
         <td class="n">${miPill(a.mi)}</td>
         <td class="n">${fmt(a.cc)}</td>
         <td class="n">${fmt(a.coupling)}</td>
@@ -572,7 +689,8 @@
         </tr>`).join('')}</tbody></table>
       </div>
       <div class="card">
-        <h3><span>Dependency Cycles</span>${badge(cyclesTotal === 0 ? 'None' : cyclesTotal + ' cycle(s)', cycCls)}</h3>
+        <h3><span>Dependency Cycles</span>${badge(cyclesTotal === 0 ? 'None' : plural(cyclesTotal, 'cycle'), cycCls)}</h3>
+        <p class="hint" style="margin:6px 0 10px">A cycle is a loop of dependencies: A uses B, B (directly or through others) uses A. Everything in the loop has to change, build and be tested together. ${helpLink('deps')}</p>
         ${cyclesTotal === 0 ? '<p class="hint" style="margin:8px 0 0">No circular dependencies between modules or classes.</p>' : `
           ${modCycles.length ? `<div class="sub" style="margin-bottom:4px"><b>Module cycles (${modCycles.length})</b></div><ul style="margin:0 0 10px;padding-left:18px">${modCycles.map(c => `<li class="code">${c.map(id => esc(modName[id] || id)).join(' ↔ ')}</li>`).join('')}</ul>` : ''}
           ${clsCycles.length ? `<div class="sub" style="margin-bottom:4px"><b>Class cycles (${clsCycles.length})</b></div><ul style="margin:0;padding-left:18px">${clsCycles.map(c => `<li class="code">${c.map(id => `<button class="link-btn" data-open-type="${esc(id)}">${esc(short(id))}</button>`).join(' ↔ ')}</li>`).join('')}</ul>` : ''}
@@ -582,7 +700,7 @@
     </div>`;
 
     if (hotspots.length) {
-      h += `<h2>Refactoring Hotspots (Git Churn × Complexity)</h2>
+      h += `<h2>Refactoring Hotspots (Git Churn × Complexity)${helpLink('git')}</h2>
       <div class="frame"><table><thead><tr><th>File</th><th>Module</th><th class="n">Commits</th><th class="n">Lines Changed</th><th class="n">Sum CC</th><th class="n">Max CC</th><th class="n">Lowest MI</th><th class="n">Score</th></tr></thead><tbody>
       ${hotspots.map(x => `<tr><td class="code">${esc(x.path)}</td><td>${modTag(x.module)}</td><td class="n">${x.commits}</td><td class="n">${fmt(x.linesChanged)}</td><td class="n">${x.sumCc}</td><td class="n">${ccPill(x.maxCc)}</td><td class="n">${miPill(x.minMi)}</td><td class="n"><b>${fmt(x.score)}</b></td></tr>`).join('')}
       </tbody></table></div>`;
@@ -641,7 +759,7 @@
       const linkItem = (id, e) => {
         const target = typesById[id];
         const btn = target ? `<button class="link-btn code" data-open-type="${esc(id)}">${esc(target.name)}</button>` : `<span class="code">${esc(short(id))}</span>`;
-        return `<li>${btn} ${target ? modTag(target.module) : ''}${e.via ? ` <span class="sub">via ${esc(short(e.via))}</span>` : ''}${e.kind !== 'ctor' ? ` <span class="sub">(${esc(e.kind)})</span>` : ''}</li>`;
+        return `<li>${btn} ${target ? modTag(target.module) : ''}${e.impls.length ? ` <span class="sub">implemented by ${e.impls.map(i => esc((typesById[i]?.name || short(i)) + (modOf(i) !== c ? ` (${modName[modOf(i)] || modOf(i)})` : ''))).join(', ')}</span>` : ''}${e.kind !== 'ctor' ? ` <span class="sub">(${esc(e.kind)})</span>` : ''}</li>`;
       };
       $('#md').innerHTML = `<h3>${esc(t.name)}</h3>
         <div class="sub">${esc(t.kind)} · ${modTag(t.module)} · ${esc(t.project)}</div>
@@ -775,56 +893,188 @@
     const modCycles = G.cycles?.modules || [];
     const cyclePair = (a, b) => modCycles.some(c => c.includes(a) && c.includes(b));
 
-    // Build SVG module dependency graph
+    // Layered module graph: modules that use others at the top, the modules they use below, arrows pointing down.
+    // Cycles are broken by the lightest dependencies (greedy feedback arc set); those point up, dashed red.
     function buildSvg() {
-      const n = graphModIds.length;
-      if (!n) return '<p class="sub">No modules to display.</p>';
-      const W = 900, H = 400, cx = W / 2, cy = H / 2, rx = Math.min(330, 120 + n * 35), ry = Math.min(150, 75 + n * 14);
-      const pos = {};
-      graphModIds.forEach((id, i) => {
-        const ang = -Math.PI / 2 + (2 * Math.PI * i) / n;
-        pos[id] = { x: cx + rx * Math.cos(ang), y: cy + ry * Math.sin(ang) };
+      const w = (r, c) => (r !== c && G.matrix[r]?.[c]) || 0;
+      const E = [];
+      graphModIds.forEach(r => graphModIds.forEach(c => { if (w(r, c)) E.push({ r, c, v: w(r, c) }); }));
+      const ids = graphModIds.filter(id => E.some(e => e.r === id || e.c === id));
+      const alone = graphModIds.filter(id => !ids.includes(id));
+      if (!ids.length) return { svg: '<p class="sub">No dependencies between modules.</p>', alone, upCount: 0, back: [] };
+
+      // 1. order the modules so that the dependencies pointing backwards (up) weigh as little as possible.
+      //    A shared module's dependencies on other modules are left out (they are drawn orange wherever they land).
+      //    Groups of modules in a cycle are put in dependency order; within a group the order is exact for up to
+      //    16 modules (dynamic programming over subsets) and greedy (Eades) above that. So only cycles point up.
+      const wo = (a, b) => (modShared[a] && !modShared[b]) ? 0 : w(a, b);
+      const sccs = []; // Tarjan; components come out sinks first
+      {
+        const index = {}, low = {}, on = new Set(), st = []; let k = 0;
+        const strong = v => {
+          index[v] = low[v] = k++; st.push(v); on.add(v);
+          ids.forEach(u => { if (!wo(v, u)) return; if (index[u] === undefined) { strong(u); low[v] = Math.min(low[v], low[u]); } else if (on.has(u)) low[v] = Math.min(low[v], index[u]); });
+          if (low[v] !== index[v]) return;
+          const c = []; let x; do { x = st.pop(); on.delete(x); c.push(x); } while (x !== v); sccs.push(c);
+        };
+        ids.forEach(v => { if (index[v] === undefined) strong(v); });
+      }
+      const orderGroup = grp => {
+        if (grp.length <= 2 && !(grp.length === 2 && wo(grp[1], grp[0]) > wo(grp[0], grp[1]))) return grp;
+        if (grp.length <= 16) {
+          const n = grp.length, wm = grp.map(a => grp.map(b => wo(a, b)));
+          const full = (1 << n) - 1, dp = new Float64Array(1 << n).fill(Infinity), from = new Int8Array(1 << n).fill(-1);
+          dp[0] = 0;
+          for (let mask = 0; mask < full; mask++) {
+            if (dp[mask] === Infinity) continue;
+            for (let v = 0; v < n; v++) {
+              if (mask & (1 << v)) continue;
+              let c = 0; // v comes after everything in mask: its dependencies on them point up
+              for (let u = 0; u < n; u++) if (mask & (1 << u)) c += wm[v][u];
+              const nm = mask | (1 << v);
+              if (dp[mask] + c < dp[nm]) { dp[nm] = dp[mask] + c; from[nm] = v; }
+            }
+          }
+          const out = [];
+          for (let mask = full; mask; mask &= ~(1 << from[mask])) out.unshift(grp[from[mask]]);
+          return out;
+        }
+        const rem = new Set(grp), left = [], right = [];
+        const outW = n => [...rem].reduce((s, m) => s + wo(n, m), 0), inW = n => [...rem].reduce((s, m) => s + wo(m, n), 0);
+        while (rem.size) {
+          let changed = true;
+          while (changed) {
+            changed = false;
+            for (const n of [...rem]) if (outW(n) === 0) { right.unshift(n); rem.delete(n); changed = true; }
+            for (const n of [...rem]) if (inW(n) === 0) { left.push(n); rem.delete(n); changed = true; }
+          }
+          if (!rem.size) break;
+          let best = null, bd = -Infinity;
+          for (const n of rem) { const d = outW(n) - inW(n); if (d > bd) { bd = d; best = n; } }
+          left.push(best); rem.delete(best);
+        }
+        return left.concat(right);
+      };
+      const seq = sccs.reverse().flatMap(orderGroup);
+      const idx = Object.fromEntries(seq.map((n, i) => [n, i]));
+      E.forEach(e => { e.up = idx[e.r] > idx[e.c]; });
+
+      // 2. layers: longest path along the downward dependencies
+      const layer = {};
+      seq.forEach(n => { layer[n] = 0; E.forEach(e => { if (!e.up && e.c === n) layer[n] = Math.max(layer[n], layer[e.r] + 1); }); });
+      const nLayers = Math.max(...ids.map(n => layer[n])) + 1;
+      const rows = Array.from({ length: nLayers }, (_, L) => seq.filter(n => layer[n] === L));
+
+      // 3. an arrow that spans several layers passes through a waypoint in each layer between, so it goes around boxes
+      const isWp = n => n.startsWith('\u0000');
+      E.forEach((e, i) => {
+        const top = e.up ? e.c : e.r, bottom = e.up ? e.r : e.c; // the upper and lower end, whatever the direction
+        e.chain = [top];
+        for (let L = layer[top] + 1; L < layer[bottom]; L++) { const wp = '\u0000' + i + ':' + L; rows[L].push(wp); layer[wp] = L; e.chain.push(wp); }
+        e.chain.push(bottom);
       });
-      const edgesSvg = [];
-      graphModIds.forEach(r => {
-        graphModIds.forEach(c => {
-          if (r === c) return;
-          const v = G.matrix[r]?.[c] || 0;
-          if (!v) return;
-          const p1 = pos[r], p2 = pos[c];
-          const dx = p2.x - p1.x, dy = p2.y - p1.y, len = Math.hypot(dx, dy) || 1;
-          const ux = dx / len, uy = dy / len;
-          const rev = G.matrix[c]?.[r] || 0;
-          const bend = rev ? 22 : 0;
-          const sx = p1.x + ux * 64, sy = p1.y + uy * 24;
-          const ex = p2.x - ux * 66, ey = p2.y - uy * 26;
-          const mx = (sx + ex) / 2 - uy * bend, my = (sy + ey) / 2 + ux * bend;
-          const isSh = modShared[c];
-          const isCyc = !isSh && cyclePair(r, c);
-          const cls = isCyc ? 'cycle' : (isSh ? 'shared' : '');
-          const sw = Math.min(4, 1.3 + Math.log2(v + 1) * 0.7);
-          const mk = isCyc ? 'url(#arr-bad)' : (isSh ? 'url(#arr-muted)' : 'url(#arr)');
-          edgesSvg.push(`<path class="g-edge ${cls}" data-er="${esc(r)}" data-ec="${esc(c)}" d="M${sx.toFixed(1)},${sy.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}" stroke-width="${sw.toFixed(1)}" marker-end="${mk}" data-tip="${esc(`<b>${modName[r]} → ${modName[c]}</b><br>${v} dependencies${isCyc ? ' (cycle)' : ''}`)}"/>`);
-          edgesSvg.push(`<text class="g-elbl" x="${mx.toFixed(1)}" y="${(my - 4).toFixed(1)}" text-anchor="middle">${v}</text>`);
+      const segs = E.flatMap(e => e.chain.slice(1).map((b, i) => ({ a: e.chain[i], b, v: e.v })));
+
+      // 4. order within layers by the average position of neighbours in the layers above and below (fewer crossings)
+      const posIn = () => Object.fromEntries(rows.flatMap(row => row.map((n, i) => [n, (i + 0.5) / row.length])));
+      for (let it = 0; it < 8; it++) {
+        const p = posIn();
+        const down = it % 2 === 0;
+        (down ? rows : [...rows].reverse()).forEach(row => {
+          const bc = {};
+          row.forEach(n => {
+            const nb = segs.filter(s => s.a === n || s.b === n)
+              .map(s => ({ m: s.a === n ? s.b : s.a, v: s.v }));
+            const tw = nb.reduce((s, x) => s + x.v, 0);
+            bc[n] = tw ? nb.reduce((s, x) => s + p[x.m] * x.v, 0) / tw : p[n];
+          });
+          row.sort((a, b) => bc[a] - bc[b]);
+        });
+      }
+
+      // 5. coordinates
+      const nodeW = n => isWp(n) ? 4 : Math.max(118, Math.min(230, (modName[n] || n).length * 7.4 + 30)), NH = 46, GAP = 30, LH = 118, PAD = 30;
+      // the least distance between neighbours in a row: boxes need room, waypoints can run close together
+      const sep = (a, b) => (nodeW(a) + nodeW(b)) / 2 + (isWp(a) && isWp(b) ? 7 : isWp(a) || isWp(b) ? 16 : GAP);
+      const pos = {};
+      rows.forEach((row, L) => {
+        let x = 0;
+        row.forEach((n, i) => { if (i) x += sep(row[i - 1], n); pos[n] = { x, y: PAD + L * LH + NH / 2, w: nodeW(n) }; });
+      });
+      // pull every box and waypoint towards the weighted average x of what it connects to, keeping order and spacing:
+      // the average of a left-packed and a right-packed placement keeps both constraints
+      const nbOf = Object.fromEntries(Object.keys(pos).map(n => [n, segs.filter(s => s.a === n || s.b === n).map(s => ({ m: s.a === n ? s.b : s.a, v: s.v }))]));
+      for (let it = 0; it < 24; it++) {
+        rows.forEach(row => {
+          const want = row.map(n => {
+            const nb = nbOf[n], tw = nb.reduce((s, x) => s + x.v, 0);
+            return tw ? nb.reduce((s, x) => s + pos[x.m].x * x.v, 0) / tw : pos[n].x;
+          });
+          const F = [], B = [];
+          row.forEach((n, i) => { F[i] = i ? Math.max(want[i], F[i - 1] + sep(row[i - 1], n)) : want[i]; });
+          for (let i = row.length - 1; i >= 0; i--) B[i] = i < row.length - 1 ? Math.min(want[i], B[i + 1] - sep(row[i], row[i + 1])) : want[i];
+          row.forEach((n, i) => { pos[n].x = (F[i] + B[i]) / 2; });
+        });
+      }
+      const minX = Math.min(...Object.values(pos).map(p => p.x - p.w / 2)), maxX = Math.max(...Object.values(pos).map(p => p.x + p.w / 2));
+      const W = Math.max(640, maxX - minX + PAD * 2), H = PAD * 2 + (nLayers - 1) * LH + NH, shift = (W - (maxX - minX)) / 2 - minX;
+      Object.values(pos).forEach(p => { p.x += shift; });
+
+      // 6. ports: spread the arrow ends along each box's bottom and top edge, ordered by where the arrow goes next
+      const ports = {}; // `${edgeIndex}:top|bottom` -> x
+      ids.forEach(n => {
+        ['top', 'bottom'].forEach(side => {
+          const at = E.map((e, i) => ({ e, i })).filter(({ e }) => side === 'bottom' ? e.chain[0] === n : e.chain[e.chain.length - 1] === n);
+          const next = ({ e }) => pos[side === 'bottom' ? e.chain[1] : e.chain[e.chain.length - 2]].x;
+          at.sort((a, b) => next(a) - next(b));
+          at.forEach(({ i }, k) => { ports[i + ':' + side] = pos[n].x + (at.length === 1 ? 0 : (k / (at.length - 1) - 0.5) * pos[n].w * 0.7); });
         });
       });
-      const nodesSvg = graphModIds.map(id => {
-        const p = pos[id];
-        const m = modules.find(x => x.id === id) || { name: id, types: 0 };
-        const cls = (m.shared ? 'shared ' : '') + (m.inCycle ? 'cycle' : '');
-        const label = m.name.length > 16 ? m.name.slice(0, 15) + '…' : m.name;
-        return `<g class="g-node ${cls}" data-nm="${esc(id)}" transform="translate(${(p.x - 62).toFixed(1)},${(p.y - 22).toFixed(1)})" data-tip="${esc(`<b>${m.name}</b><br>MI: ${m.mi} · CC: ${m.cc} · Ca: ${m.ca} · Ce: ${m.ce}`)}">
-          <rect width="124" height="44"/><text x="62" y="19" text-anchor="middle">${esc(label)}</text>
-          <text class="sub-t" x="62" y="34" text-anchor="middle">MI ${m.mi ?? '—'} · I=${fmt2(m.instability)}</text></g>`;
+
+      const maxV = Math.max(...E.map(e => e.v));
+      const edgesSvg = [], lblSvg = [];
+      E.forEach((e, i) => {
+        // points from the upper box's bottom, through the waypoints, to the lower box's top
+        const pts = e.chain.map((n, k) => {
+          if (k === 0) return { x: ports[i + ':bottom'], y: pos[n].y + NH / 2 };
+          if (k === e.chain.length - 1) return { x: ports[i + ':top'], y: pos[n].y - NH / 2 };
+          return { x: pos[n].x, y: pos[n].y };
+        });
+        if (e.up) { pts.reverse(); pts[pts.length - 1].y += 4; } else pts[pts.length - 1].y -= 4;
+        let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+        for (let k = 1; k < pts.length; k++) {
+          const a = pts[k - 1], b = pts[k], dy = (b.y - a.y) * 0.5;
+          d += ` C${a.x.toFixed(1)},${(a.y + dy).toFixed(1)} ${b.x.toFixed(1)},${(b.y - dy).toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`;
+        }
+        // back: a shared module that uses a module that is not shared (shared code should not know about features)
+        const isSh = modShared[e.c], isBack = !isSh && !!modShared[e.r], isCyc = !isSh && !isBack && cyclePair(e.r, e.c);
+        const cls = [isCyc ? 'cycle' : '', isSh ? 'shared' : '', isBack ? 'back' : '', e.up ? 'up' : ''].join(' ');
+        const sw = 1.2 + 3.3 * Math.sqrt(e.v / maxV);
+        const mk = isCyc ? 'url(#arr-bad)' : isBack ? 'url(#arr-warn)' : (isSh ? 'url(#arr-muted)' : 'url(#arr)');
+        const key = `data-er="${esc(e.r)}" data-ec="${esc(e.c)}"`;
+        edgesSvg.push(`<path class="g-edge ${cls}" ${key} d="${d}" stroke-width="${sw.toFixed(1)}" marker-end="${mk}"/><path class="g-hit" ${key} d="${d}"/>`);
+        const k = Math.floor((pts.length - 1) / 2), a = pts[k], b = pts[k + 1];
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, lw = String(e.v).length * 7 + 10;
+        lblSvg.push(`<g class="g-lbl" ${key}><rect x="${(mx - lw / 2).toFixed(1)}" y="${(my - 9).toFixed(1)}" width="${lw}" height="18" rx="4"/><text x="${mx.toFixed(1)}" y="${(my + 4).toFixed(1)}" text-anchor="middle">${e.v}</text></g>`);
       });
-      return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Module dependency graph">
+      const nodesSvg = ids.map(id => {
+        const p = pos[id], m = modules.find(x => x.id === id) || { name: id, types: 0 };
+        const cls = (m.shared ? 'shared ' : '') + (m.inCycle ? 'cycle' : '');
+        return `<g class="g-node ${cls}" data-nm="${esc(id)}" transform="translate(${(p.x - p.w / 2).toFixed(1)},${(p.y - NH / 2).toFixed(1)})">
+          <rect width="${p.w.toFixed(1)}" height="${NH}"/><text x="${(p.w / 2).toFixed(1)}" y="20" text-anchor="middle">${esc(m.name)}</text>
+          <text class="sub-t" x="${(p.w / 2).toFixed(1)}" y="36" text-anchor="middle">${fmt(m.types)} types · MI ${m.mi ?? '—'}</text></g>`;
+      });
+      const svg = `<svg class="graph" viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" style="max-width:${W.toFixed(0)}px;margin:0 auto" role="img" aria-label="Module dependency graph">
         <defs>
-          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="var(--accent)"/></marker>
-          <marker id="arr-bad" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="var(--bad)"/></marker>
-          <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="var(--ink-2)"/></marker>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="var(--accent)"/></marker>
+          <marker id="arr-bad" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="var(--bad)"/></marker>
+          <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="var(--ink-2)"/></marker>
+          <marker id="arr-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="var(--warn)"/></marker>
         </defs>
-        ${edgesSvg.join('')}${nodesSvg.join('')}
+        ${edgesSvg.join('')}${nodesSvg.join('')}${lblSvg.join('')}
       </svg>`;
+      const back = E.filter(e => modShared[e.r] && !modShared[e.c]);
+      return { svg, alone, upCount: E.filter(e => e.up && !(modShared[e.r] && !modShared[e.c])).length, back };
     }
 
     const maxCross = Math.max(1, ...graphModIds.flatMap(r => graphModIds.map(c => (r !== c && !modShared[c]) ? (G.matrix[r]?.[c] || 0) : 0)));
@@ -849,9 +1099,9 @@
 
     const modMetricsHtml = `<div class="frame"><table><thead><tr>
       <th>Module</th><th class="n">Types</th><th class="n">MI</th><th class="n">CC</th><th class="n">Coupling</th>
-      <th class="n" data-tip="Afferent Coupling: external classes depending on this module">Ca (In)</th>
-      <th class="n" data-tip="Efferent Coupling: external classes this module depends on">Ce (Out)</th>
-      <th class="n" data-tip="Instability = Ce / (Ca + Ce). 0.00 = stable, 1.00 = unstable">Instability</th>
+      <th class="n">Used by (Ca)</th>
+      <th class="n">Uses (Ce)</th>
+      <th class="n">Instability</th>
       <th class="n">Crossings</th><th>Cycle</th>
     </tr></thead><tbody>${modules.map(m => `<tr>
       <td><b>${esc(m.name)}</b>${m.shared ? ' <span class="mod shared-tag">shared</span>' : ''}</td>
@@ -860,11 +1110,18 @@
       <td>${m.inCycle ? badge('Yes', 'bad') : badge('No', 'good')}</td>
     </tr>`).join('')}</tbody></table></div>`;
 
-    el.innerHTML = `<h2>Module Dependency Graph</h2>
-      <p class="hint">Arrows show constructor and endpoint dependencies between modules. Red arrows mark circular dependencies. Click any arrow or matrix cell to see the exact classes.</p>
-      <div class="svg-wrap" id="svg-box">${buildSvg()}</div>
+    const graph = buildSvg();
+    const legendLine = (cls, label) => `<span><svg width="34" height="10"><line x1="2" y1="5" x2="32" y2="5" class="g-edge ${cls}" stroke-width="2.5"/></svg>${label}</span>`;
+    el.innerHTML = `<h2>Module Dependency Graph${helpLink('deps')}</h2>
+      <p class="hint">Read it top to bottom: each arrow points from a module to a module it uses. In a clean design every arrow points down.
+        ${graph.upCount ? `<b>${plural(graph.upCount, 'dashed red arrow')} point${graph.upCount === 1 ? 's' : ''} up</b>: those dependencies close a cycle, so the modules involved can no longer change or be tested on their own.` : 'No arrow points up: there are no cycles between modules.'}
+        ${graph.back.length ? `<b>A shared module uses other modules</b> (orange): ${[...new Set(graph.back.map(e => e.r))].map(id => esc(modName[id] || id)).join(', ')} → ${graph.back.map(e => esc(modName[e.c] || e.c)).join(', ')}, ${plural(graph.back.reduce((s, e) => s + e.v, 0), 'class dependency')}. Shared code should not know about the modules that use it: through it, those modules depend on each other.` : ''}
+        Click a module to see only its arrows and counts; click an arrow for the classes behind it.</p>
+      <div class="svg-wrap" id="svg-box">${graph.svg}
+        <div class="graph-legend">${legendLine('', 'uses (thicker = more class dependencies)')}${legendLine('cycle', 'part of a cycle')}${legendLine('cycle up', 'points up: closes a cycle')}${legendLine('shared', 'to a shared module')}${graph.back.length ? legendLine('back', 'a shared module using another module') : ''}</div>
+        ${graph.alone.length ? `<div class="sub" style="margin:6px 2px 0">No dependencies on other modules: ${graph.alone.map(id => esc(modName[id] || id)).join(', ')}</div>` : ''}</div>
       <div id="matrix-detail"></div>
-      <h2>Module Metrics (Robert C. Martin & Visual Studio)</h2>
+      <h2>Module Metrics${helpLink('modules')}</h2>
       ${modMetricsHtml}
       <h2>Module Dependency Matrix</h2>
       <p class="hint">Rows depend on columns. Click any number to list the exact class-to-class dependencies.</p>
@@ -875,8 +1132,43 @@
         <span class="sub" id="dc"></span></div>
       <div class="split"><div class="frame" id="dt"></div><div class="detail" id="dd"><p class="sub">Select a class to inspect its dependencies.</p></div></div>`;
 
+    // Focus on one module (its arrows in and out, with counts) or on one arrow; null clears
+    let focused = null;
+    function focusGraph(id, r, c) {
+      const svg = $('#svg-box svg.graph'); if (!svg) return;
+      focused = id;
+      const hotEdge = x => id ? (x.dataset.er === id || x.dataset.ec === id) : (r != null && x.dataset.er === r && x.dataset.ec === c);
+      svg.classList.toggle('focus', !!(id || r != null));
+      svg.querySelectorAll('.g-edge, .g-lbl').forEach(x => x.classList.toggle('hot', hotEdge(x)));
+      const hotNodes = new Set();
+      svg.querySelectorAll('.g-edge.hot').forEach(x => { hotNodes.add(x.dataset.er); hotNodes.add(x.dataset.ec); });
+      if (id) hotNodes.add(id);
+      svg.querySelectorAll('.g-node').forEach(x => x.classList.toggle('hot', hotNodes.has(x.dataset.nm)));
+      if (id) {
+        const outs = graphModIds.filter(x => x !== id && G.matrix[id]?.[x]).sort((a, b) => G.matrix[id][b] - G.matrix[id][a]);
+        const ins = graphModIds.filter(x => x !== id && G.matrix[x]?.[id]).sort((a, b) => G.matrix[b][id] - G.matrix[a][id]);
+        const item = (r2, c2, other) => `<li><button class="link-btn" data-edge-r="${esc(r2)}" data-edge-c="${esc(c2)}">${esc(modName[other] || other)}</button> <span class="sub">${plural(G.matrix[r2][c2], 'class dependency')}${cyclePair(r2, c2) && !modShared[c2] ? ' · cycle' : ''}</span></li>`;
+        $('#matrix-detail').innerHTML = `<div class="matrix-detail"><h3>${esc(modName[id] || id)}</h3>
+          <div class="grid-2" style="margin-top:4px"><div><b>Uses (${outs.length})</b><ul>${outs.map(x => item(id, x, x)).join('') || '<li class="sub">nothing</li>'}</ul></div>
+          <div><b>Used by (${ins.length})</b><ul>${ins.map(x => item(x, id, x)).join('') || '<li class="sub">nothing</li>'}</ul></div></div></div>`;
+      }
+    }
+    $('#matrix-detail').addEventListener('click', ev => {
+      const b = ev.target.closest('[data-edge-r]');
+      if (b) { ev.stopPropagation(); focusGraph(null, b.dataset.edgeR, b.dataset.edgeC); showEdgeDetail(b.dataset.edgeR, b.dataset.edgeC); }
+    });
+
     function showEdgeDetail(r, c) {
-      const deps = (G.edges || []).filter(e => e.kind !== 'inherits' && (typesById[e.from]?.module || 'unassigned') === r && (typesById[e.to]?.module || 'unassigned') === c);
+      // module dependencies follow the source: through an interface, the dependency is on the interface's module
+      const modOf = id => typesById[id]?.module || 'unassigned', dmap = new Map();
+      (G.edges || []).forEach(e => {
+        const t = e.via || e.to;
+        if (e.kind === 'inherits' || modOf(e.from) !== r || modOf(t) !== c) return;
+        const k = e.from + '|' + t;
+        if (!dmap.has(k)) dmap.set(k, { from: e.from, to: t, kind: e.kind, impls: [] });
+        if (e.via) dmap.get(k).impls.push(e.to);
+      });
+      const deps = [...dmap.values()];
       const kindNote = r === c ? 'internal' : (modShared[c] ? 'shared module' : (cyclePair(r, c) ? 'part of module cycle' : 'cross-module'));
       $('#matrix-detail').innerHTML = `<div class="matrix-detail">
         <h3>${esc(modName[r])} → ${esc(modName[c])} <span class="sub">(${deps.length}, ${kindNote})</span></h3>
@@ -889,8 +1181,11 @@
     el.addEventListener('click', ev => {
       const tb = ev.target.closest('[data-open-type]');
       if (tb && open.type) { open.type(tb.dataset.openType); return; }
-      const ge = ev.target.closest('.g-edge');
-      if (ge) { showEdgeDetail(ge.dataset.er, ge.dataset.ec); return; }
+      const ge = ev.target.closest('.g-edge, .g-hit');
+      if (ge) { focusGraph(null, ge.dataset.er, ge.dataset.ec); showEdgeDetail(ge.dataset.er, ge.dataset.ec); return; }
+      const gn = ev.target.closest('.g-node');
+      if (gn) { focusGraph(gn.dataset.nm === focused ? null : gn.dataset.nm); return; }
+      if (ev.target.closest('svg.graph')) { focusGraph(null); return; }
       const td = ev.target.closest('td.clickable');
       if (td) {
         el.querySelectorAll('td.selected').forEach(x => x.classList.remove('selected'));
@@ -943,7 +1238,7 @@
   if ((G.entries || []).length > 0) (function () {
     const el = $('#s-entries');
     const kinds = [...new Set(G.entries.map(e => e.kind))];
-    el.innerHTML = `<p class="hint">Exact semantic call trees from each entry point. Select a row to trace its calls with per-method Cyclomatic Complexity and Maintainability Index.</p>
+    el.innerHTML = `<p class="hint">For each entry point: <b>code it runs</b>, <b>code you read</b> to follow it, and <b>code it depends on</b>, in lines (tokens below). ${helpLink('cost')} Select a row for its call tree. ${tokenNote}</p>
       <div class="tools"><input id="ef" type="search" placeholder="Filter entry points" size="28">
         <select id="ek"><option value="">All kinds</option>${kinds.map(k => `<option>${esc(k)}</option>`).join('')}</select>
         <select id="em"><option value="">All modules</option>${modules.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</select>
@@ -970,7 +1265,9 @@
         const p2 = new Set(path); p2.add(key);
         return `<li>${label}${ch.length ? `<ul>${ch.map(c => node(c, p2)).join('')}</ul>` : ''}</li>`;
       }
+      const ctx = M.tokens && M.tokens.context && e.opened ? `, ${(100 * e.opened.tokens / M.tokens.context).toFixed(1)}% of the ${esc(M.tokens.modelName)} context window` : '';
       $('#ed').innerHTML = `<h3>${esc(e.id)}</h3><div class="sub">${esc(e.kind)} in ${modTag(e.module)}</div>
+        ${e.opened ? `<h4>What it takes to change it ${helpLink('cost')}</h4>${costBars(entryCost(e))}<div class="sub">The code you read is ${e.opened.tokens.toLocaleString('en-US')} tokens${ctx}. It depends on ${plural(e.reachable.types, 'class')} in ${plural(e.reachable.modules, 'module')}.</div>` : ''}
         <dl class="kv">
           <dt>Call depth</dt><dd>${e.depth} (${e.methods} methods in ${e.classes} classes)</dd>
           <dt>Total CC on path</dt><dd>${fmt(e.totalCc)} (max method CC: ${e.maxCc})</dd>
@@ -981,7 +1278,9 @@
         </dl>
         <h4>Call Tree</h4>
         <div class="tree"><ul>${(e.roots || []).map(r => node(r, new Set())).join('')}</ul></div>
-        <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Interfaces crossed (${(e.interfaces || []).length})</summary><div class="code" style="margin-top:6px">${(e.interfaces || []).map(short).map(esc).join('<br>')}</div></details>`;
+        <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Interfaces crossed (${(e.interfaces || []).length})</summary><div class="code" style="margin-top:6px">${(e.interfaces || []).map(short).map(esc).join('<br>')}</div></details>
+        ${e.refs ? `<details style="margin-top:6px"><summary class="sub" style="cursor:pointer">Data types used (${e.refs.length})</summary><div class="code" style="margin-top:6px">${e.refs.map(r => typesById[r] ? `<button class="link-btn" data-open-type="${esc(r)}">${esc(short(r))}</button>` : esc(short(r))).join('<br>')}</div></details>` : ''}
+        ${e.opened ? `<details style="margin-top:6px"><summary class="sub" style="cursor:pointer">Files opened (${e.opened.files.length})</summary><div class="code" style="margin-top:6px">${e.opened.files.map(esc).join('<br>')}</div></details>` : ''}`;
     }
 
     $('#ed').addEventListener('click', ev => {
@@ -993,8 +1292,15 @@
       const q = $('#ef').value.toLowerCase(), k = $('#ek').value, m = $('#em').value;
       const rows = G.entries.filter(e => (!q || e.id.toLowerCase().includes(q)) && (!k || e.kind === k) && (!m || e.module === m));
       $('#ec').textContent = `${rows.length} of ${G.entries.length}`;
+      const costCol = k => ({ k, h: COST[k], n: 1, v: e => e[k] ? e[k].lines : null,
+        f: e => e[k] ? `${fmt(e[k].lines)}<div class="sub">${fmt(e[k].tokens)} tk</div>` : '—' });
       makeTable($('#et'), [
         { k: 'id', h: 'Entry Point', v: e => e.id, f: e => `<span class="code">${esc(e.id)}</span><div class="sub">${esc(e.kind)} · ${esc(modName[e.module] || e.module)}</div>` },
+        ...(hasCost(G) ? [
+          costCol('needed'),
+          costCol('opened'),
+          costCol('reachable')
+        ] : []),
         { k: 'depth', h: 'Depth', n: 1, v: e => e.depth },
         { k: 'methods', h: 'Methods', n: 1, v: e => e.methods },
         { k: 'classes', h: 'Classes', n: 1, v: e => e.classes },
@@ -1002,7 +1308,7 @@
         { k: 'totalCc', h: 'Total CC', n: 1, v: e => e.totalCc, f: e => fmt(e.totalCc) },
         { k: 'minMi', h: 'Min MI', n: 1, v: e => e.minMi, f: e => miPill(e.minMi) },
         { k: 'exec', h: 'Exec Lines', n: 1, v: e => e.executableLines, f: e => fmt(e.executableLines) }
-      ], rows, { sort: 'totalCc', dir: -1, onRow: detail });
+      ], rows, { sort: hasCost(G) ? 'opened' : 'totalCc', dir: -1, onRow: detail });
       const first = $('#et tr.row'); if (first) first.click();
     }
     ['#ef', '#ek', '#em'].forEach(s => $(s).addEventListener('input', apply));
@@ -1019,7 +1325,7 @@
 
     let h = `<p class="hint">Git activity since ${esc(dateStr(g.since))}. Hotspots combine commit frequency (churn) with Cyclomatic Complexity to show where refactoring pays off most.</p>`;
     if (hotspots.length) {
-      h += `<h2>Refactoring Hotspots (${hotspots.length} changed files)</h2><div class="frame" id="gh"></div>`;
+      h += `<h2>Refactoring Hotspots (${hotspots.length} changed files)${helpLink('git')}</h2><div class="frame" id="gh"></div>`;
     }
     if (g.changes > 0) {
       h += `<h2>Merged Changes Spread (${fmt(g.changes)} changes)</h2>
@@ -1047,11 +1353,120 @@
         { k: 'date', h: 'Date', v: c => c.date },
         { k: 'subject', h: 'Change', v: c => c.subject },
         { k: 'fileCount', h: 'Files', n: 1, v: c => c.fileCount },
-        { k: 'projectCount', h: 'Projects', n: 1, v: c => c.projectCount, f: c => `<span data-tip="${esc((c.projects || []).join('<br>'))}">${c.projectCount}</span>` },
+        { k: 'projectCount', h: 'Projects', n: 1, v: c => c.projectCount, f: c => `${c.projectCount}<div class="sub">${esc((c.projects || []).join(', '))}</div>` },
         { k: 'prodFileCount', h: 'Prod Files', n: 1, v: c => c.prodFileCount },
         { k: 'lines', h: 'Lines', n: 1, v: c => c.lines, f: c => fmt(c.lines) }
       ], changes, { sort: 'date', dir: -1 });
     }
+  })();
+
+  // ========== GUIDE TAB ==========
+  (function () {
+    const t = G.totals, cost = costMedians(G);
+    const here = cost ? `<p class="verdict"><b>In ${esc(M.name)}:</b> to change a typical feature you read ${plural(cost.opened.lines, 'line')} for the ${plural(cost.needed.lines, 'line')} that run:
+      about ${(cost.opened.lines / Math.max(1, cost.needed.lines)).toFixed(1)} lines read per line that matters.
+      Each feature is wired to ${plural(cost.reachable.lines, 'line')}, ${Math.round(100 * cost.reachable.lines / Math.max(1, t.lines))}% of the ${plural(t.lines, 'line')} in the codebase.</p>` : '';
+    const toc = [['cost', 'What it takes to change one thing'], ['tokens', 'Tokens'], ['entries', 'Entry points'], ['metrics', 'Code metrics'],
+      ['deps', 'Dependency graph'], ['modules', 'Module metrics'], ['git', 'Git history'], ['compare', 'Comparing snapshots'], ['approx', 'Accuracy']];
+    $('#s-guide').innerHTML = `<div class="guide">
+      <div class="guide-toc">${toc.map(([id, l]) => `<button class="help" data-guide="${id}">${l}</button>`).join('')}</div>
+
+      <section id="guide-cost"><h2>What it takes to change one thing</h2>
+        <p>Footprint asks one question: <b>to change one feature, how much code do you have to deal with?</b> It answers it three times, from narrow to wide, for every entry point (a controller action, an endpoint, a job, a message handler). All three are counted in lines of code.</p>
+        <table><tbody>
+          <tr><td><b>${COST.needed}</b></td><td>The methods the feature actually executes, following every call through interfaces to the real implementation, plus the data types they use (DTOs, entities, enums). The least you must understand.</td></tr>
+          <tr><td><b>${COST.opened}</b></td><td>The <i>whole files</i> those methods and types live in. You cannot read only one method of a 900-line service, so this is what you really read to follow the feature.</td></tr>
+          <tr><td><b>${COST.reachable}</b></td><td>The whole files of every class the feature is wired to through dependency injection, directly or indirectly, called or not. What a change elsewhere can break, and what a test has to set up.</td></tr>
+        </tbody></table>
+        <h3>Example</h3>
+        <div class="ex">Entry point: OrdersController.Post
+
+ file                    lines   what Post runs in it
+ OrdersController.cs        60   <span class="run">Post()                      4 lines</span>
+ IOrderService.cs           10   <span class="dim">(interface it calls through)</span>
+ OrderService.cs           150   <span class="run">Place()                    20 lines</span>
+ OrderRepository.cs         80   <span class="run">Save()                      6 lines</span>
+ Order.cs                   30   <span class="run">the Order entity           30 lines</span>
+                         ─────                              ─────────
+ ${COST.opened.padEnd(20)}    330   ${COST.needed.padEnd(23)}60 lines
+
+ OrderService also gets EmailSender, PricingService and AuditLog injected.
+ Post never calls them, but it is wired to them:
+ ${COST.reachable}       690 lines</div>
+        <h3>How to read the numbers</h3>
+        <ul>
+          <li><b>Smaller is better</b> for all three.</li>
+          <li><b>${COST.needed}</b> is mostly the size of the feature itself. It shrinks when duplicated logic goes away, not by moving code around.</li>
+          <li><b>${COST.opened} much larger than ${COST.needed.toLowerCase()}</b> means classes mix many unrelated features: you read a lot to find the little that matters. Splitting large services, or organising code by feature (vertical slices), brings the two closer.</li>
+          <li><b>${COST.reachable} large</b> means features are wired to much of the codebase: changes ripple, and tests need many mocks. Narrower constructor dependencies bring it down.</li>
+          <li>Use the <b>median</b> ("typical") to describe the codebase, and the largest entry points to find where to start.</li>
+        </ul>
+        ${here}
+      </section>
+
+      <section id="guide-tokens"><h2>Tokens</h2>
+        <p>An AI coding agent reads code as tokens, and its context window is limited. Footprint estimates tokens offline from the number of characters: about 3.1 characters per token for current Claude models, 4 for earlier Claude, OpenAI and Gemini models. ${tokenNote} The tokens of the code you read are roughly what an agent has to load to change the feature safely. They are estimates, not exact counts.</p>
+      </section>
+
+      <section id="guide-entries"><h2>Entry points</h2>
+        <p>An entry point is where a request or a job enters the code: a controller action, a Minimal API endpoint class, a job, a hosted service, a message handler. The config file says which classes count. Footprint follows each one's calls exactly (Roslyn resolves overloads, <code>var</code>, extension methods and interfaces) and shows the call tree.</p>
+        <ul><li><b>Depth</b>: the longest chain of calls. <b>Methods</b> / <b>Classes</b>: how many are on the path. <b>Modules</b>: how many modules the path crosses.</li>
+          <li><b>Total CC</b>: the Cyclomatic Complexity of every method on the path added up: how many decisions the feature contains.</li></ul>
+      </section>
+
+      <section id="guide-metrics"><h2>Code metrics</h2>
+        <p>These are the numbers Visual Studio's Code Metrics window shows, computed by the same Microsoft engine. Each method and class gets a colour: <span class="dot good"></span> green is fine, <span class="dot warn"></span> yellow deserves a look, <span class="dot bad"></span> red is a problem.</p>
+        <table><thead><tr><th>Metric</th><th>Meaning</th><th><span class="dot good"></span> green / <span class="dot warn"></span> yellow / <span class="dot bad"></span> red</th></tr></thead><tbody>
+          <tr><td><b>Maintainability Index</b></td><td>0–100, from size, complexity and vocabulary. Higher is easier to maintain.</td><td>20–100 / 10–19 / 0–9</td></tr>
+          <tr><td><b>Cyclomatic Complexity</b></td><td>The number of paths through a method: every <code>if</code>, loop, <code>case</code>, <code>&amp;&amp;</code> adds one. Roughly the number of tests it needs.</td><td>per method 1–10 / 11–20 / 21+</td></tr>
+          <tr><td><b>Class Coupling</b></td><td>How many other types a class uses. A class that knows many types breaks when any of them changes.</td><td>per class 0–15 / 16–30 / 31+</td></tr>
+          <tr><td><b>Depth of Inheritance</b></td><td>How many base classes are above a class, counting .NET's own: a plain class has 1 (<code>object</code>), a controller 2 (<code>ControllerBase</code>, <code>object</code>). Each level adds behaviour you cannot see in the class itself, and a change to a base class reaches every class below it. For a project, the deepest class counts.</td><td>0–3 / 4–5 / 6+</td></tr>
+          <tr><td><b>Source / Executable lines</b></td><td>All lines, and the lines that contain statements.</td><td></td></tr>
+        </tbody></table>
+        <h3>The cards on the Summary</h3>
+        <p>Each card shows one number for the whole codebase. The badge in its corner is red if even one method or class is red, yellow if one is yellow, green otherwise; so a good average can still carry a red badge. Click a card to open the tab with the details.</p>
+        <table><tbody>
+          <tr><td><b>Maintainability Index</b></td><td>The average of the projects' index (as Visual Studio shows it per project). The text counts the methods below 10 and names the lowest score.</td></tr>
+          <tr><td><b>Cyclomatic Complexity</b></td><td>The <i>total</i> of all methods: it grows with the size of the codebase, so it is not judged by itself; compare it between snapshots. The badge shows the most complex method (<b>Max</b>); the text counts the methods above 20 and between 11 and 20.</td></tr>
+          <tr><td><b>Class Coupling</b></td><td>The <i>average</i> per class. The badge shows the highest (<b>Max</b>); the text counts the classes above 30.</td></tr>
+          <tr><td><b>Dependency Cycles</b></td><td>The number of loops of dependencies, between modules and between classes, and which modules are in them (see <button class="help" data-guide="deps">Dependency graph</button>). Below it: how many class dependencies go from one module into another, not counting shared modules. Fewer is better: each one ties two modules together.</td></tr>
+          <tr><td><b>Codebase</b></td><td>Projects, source lines (SLOC), executable lines, files and types, and the whole codebase in tokens: how much of it an AI agent could hold at once.</td></tr>
+        </tbody></table>
+      </section>
+
+      <section id="guide-deps"><h2>Dependency graph</h2>
+        <p>Each box is a module (as defined in the config, usually a project or a business area). An arrow from A to B means classes in A get types declared in B injected. Through an interface, the arrow goes to the module that declares the interface, not the one that implements it: that is what the source code depends on. (A shared module declaring an interface that other modules implement is dependency inversion, not a cycle.) The thicker the arrow, the more class-to-class dependencies.</p>
+        <p>Modules are laid out in layers: modules that use others at the top, the ones they use below. In a clean design <b>every arrow points down</b>. An arrow that has to point <b>up</b> (dashed red) closes a <b>cycle</b>: A needs B and B, directly or through others, needs A. Modules in a cycle cannot be changed, tested or split out on their own; removing the upward arrows is usually the first step. Footprint picks the lightest dependencies as the upward ones, so they are the cheapest to remove.</p>
+        <p>Arrows to a <b>shared</b> module (grey) are expected and do not count as crossings. An arrow <i>from</i> a shared module to another module (orange) is not: shared code that knows about features ties every module that uses it to those features, a cycle that the cycle count does not show. Click a module to see only its arrows; click an arrow, or a number in the matrix, to see the classes behind it.</p>
+      </section>
+
+      <section id="guide-modules"><h2>Module metrics</h2>
+        <ul>
+          <li><b>Used by (Ca)</b>: classes in other modules that depend on this module. <b>Uses (Ce)</b>: classes in other modules this module depends on.</li>
+          <li><b>Instability</b> = Uses / (Uses + Used by). 0 means only others depend on it: it should be stable and abstract (shared code, domain). 1 means it only depends on others: it is free to change (APIs, jobs, UI). Trouble is a module many others use that also uses many others.</li>
+          <li><b>Crossings</b>: dependencies from this module into other, non-shared modules.</li>
+        </ul>
+      </section>
+
+      <section id="guide-git"><h2>Git history</h2>
+        <ul>
+          <li><b>Refactoring hotspots</b>: files that are both complex and changed often. Score = commits × total Cyclomatic Complexity of the file. Complex code nobody touches costs little; complex code everyone touches is where refactoring pays off first.</li>
+          <li><b>Merged changes spread</b>: how many files and projects a typical merged pull request touches. If a small feature regularly touches many projects, the code is split along the wrong lines.</li>
+        </ul>
+      </section>
+
+      <section id="guide-compare"><h2>Comparing snapshots</h2>
+        <p>Every run writes a snapshot. Take one before a refactoring and compare later ones against it with <b>Compare snapshot…</b> (top right) or <code>-Compare</code>: green changes are improvements, red ones got worse.</p>
+      </section>
+
+      <section id="guide-approx"><h2>Accuracy</h2>
+        <ul>
+          <li>Footprint compiles the code with Roslyn. If it does not compile, whatever did not resolve is missing from the call trees and dependencies, and the summary shows a warning.</li>
+          <li>An assembly row marked <b>≈ approx.</b> belongs to a project whose files are only partly included by the config's include/exclude rules (migrations, generated code). Its numbers are added up from the included classes, so Visual Studio would show slightly different ones for the whole assembly. Class and method numbers are exact.</li>
+          <li>The codebase-wide Maintainability Index is the average of the assemblies'.</li>
+        </ul>
+      </section>
+    </div>`;
   })();
 
   buildTabs();

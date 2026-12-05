@@ -1,24 +1,36 @@
 ﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
-    Footprint: Standard C# Code Metrics and Dependency Analysis (100% Visual Studio Enterprise match).
+    Footprint: how much code you have to read to change one thing in a C# codebase, plus standard code metrics.
 
 .DESCRIPTION
-    Thin PowerShell wrapper around src/Footprint.cs (single-file .NET 10+ C# script).
-    Computes exact Visual Studio Enterprise Code Metrics via Roslyn CodeAnalysisMetricData
-    (Maintainability Index 0-100, Cyclomatic Complexity, Class Coupling, Depth of Inheritance,
-    Source Lines, Executable Lines), exact semantic dependency graphs, circular dependency
-    detection, entry point call trees, and optional git churn and PR spread metrics.
+    Thin PowerShell wrapper around src/Footprint.cs (single-file .NET 10+ C# script using Roslyn).
+
+    How much code do you have to read to change one thing? Per entry point (controller action, Minimal API endpoint,
+    job, hosted service, handler):
+      Code it runs       - the methods it executes, plus the data types (DTOs, entities, enums) they use
+      Code you read      - the whole files those methods and types live in
+      Code it depends on - the whole files of everything it is wired to through dependency injection
+    in lines and in tokens. Tokens are estimated offline from characters: about 3.1 characters per token for
+    current Claude models (set "model" in the config, or -Model), 4 for earlier Claude, OpenAI and Gemini models or
+    when no model is named, or "charsPerToken" to set it yourself. Pass -ListModels to see the built-in models.
+
+    Also: Visual Studio Code Metrics via Roslyn CodeAnalysisMetricData (Maintainability Index, Cyclomatic
+    Complexity, Class Coupling, Depth of Inheritance, Source and Executable Lines), module dependencies and
+    cycles, and git churn hotspots and merged-change spread.
+
+    Offline by default: projects that were never restored are restored from the local NuGet cache only.
+    Pass -Restore to let `dotnet restore` use your configured package sources (network).
 
     Writes a snapshot folder (<date>-<commit> next to the config file, or -OutDir):
       graph.json  - raw metrics, dependencies, cycles, call trees and git data
-      report.md   - clean Markdown report
+      report.md   - Markdown report
       index.html  - local interactive viewer (no server, nothing leaves the machine)
       config.json - copy of the config used for this run
 
 .EXAMPLE
     pwsh ./footprint.ps1 -Repo C:/repos/my-app -Open
-    pwsh ./footprint.ps1 -Config ./out/my-app/my-app.json
+    pwsh ./footprint.ps1 -Config ./out/my-app/my-app.json -Model gpt-5
     pwsh ./footprint.ps1 -Compare examples/layered/report examples/slices/report -OutDir examples/compare -Open
 #>
 [CmdletBinding(PositionalBinding = $false)]
@@ -28,17 +40,51 @@ param(
     [string]$OutDir,
     [string]$Init,
     [string]$Name,
+    [string]$Model,
     [string[]]$Compare,
     [switch]$Open,
+    [switch]$ListModels,
+    [switch]$Restore,
     [switch]$Force,
     [Parameter(Position = 0, ValueFromRemainingArguments)][string[]]$ArgsRest
 )
 
 $ErrorActionPreference = 'Stop'
 
-$FootprintVersion = '1.0.0'
+# shown in the viewer and report.md, and written to graph.json; keep it in step with CHANGELOG.md
+$FootprintVersion = '1.1.0'
 $FootprintUrl = 'https://github.com/jozsefcsontos/footprint'
 $Inv = [Globalization.CultureInfo]::InvariantCulture
+
+# Token estimates per model, offline. Claude models from Opus 4.7, Sonnet 5 and Haiku 5.5 on use a tokenizer that
+# counts the same text as about 30% more tokens than the earlier one, for which characters / 4 is the usual estimate.
+# context: the model's context window in tokens.
+$DefaultModel = 'claude-opus-5-5'
+$Models = [ordered]@{}
+foreach ($m in @(
+        @('claude-fable-5-2', 'Claude Fable 5.2', 3.1, 1000000), @('claude-fable-5-1', 'Claude Fable 5.1', 3.1, 1000000),
+        @('claude-fable-5', 'Claude Fable 5', 3.1, 1000000), @('claude-mythos-5-2', 'Claude Mythos 5.2', 3.1, 1000000),
+        @('claude-opus-5-5', 'Claude Opus 5.5', 3.1, 1000000), @('claude-opus-5', 'Claude Opus 5', 3.1, 1000000),
+        @('claude-opus-4-8', 'Claude Opus 4.8', 3.1, 1000000), @('claude-opus-4-7', 'Claude Opus 4.7', 3.1, 1000000),
+        @('claude-opus-4-6', 'Claude Opus 4.6', 4.0, 1000000),
+        @('claude-sonnet-5-5', 'Claude Sonnet 5.5', 3.1, 1000000), @('claude-sonnet-5', 'Claude Sonnet 5', 3.1, 1000000),
+        @('claude-sonnet-4-6', 'Claude Sonnet 4.6', 4.0, 1000000),
+        @('claude-haiku-5-5', 'Claude Haiku 5.5', 3.1, 1000000), @('claude-haiku-4-5', 'Claude Haiku 4.5', 4.0, 200000),
+        @('gpt-5', 'GPT-5', 4.0, 400000), @('gpt-4.1', 'GPT-4.1', 4.0, 1000000), @('o3', 'OpenAI o3', 4.0, 200000),
+        @('gemini-2.5-pro', 'Gemini 2.5 Pro', 4.0, 1000000), @('gemini-2.5-flash', 'Gemini 2.5 Flash', 4.0, 1000000))) {
+    $Models[$m[0]] = [ordered]@{ id = $m[0]; name = $m[1]; charsPerToken = $m[2]; context = $m[3] }
+}
+
+if ($ListModels) {
+    $Models.Values | ForEach-Object {
+        $win = if ($_.context -ge 1000000) { "$([int]($_.context / 1000000))M" } else { "$([int]($_.context / 1000))K" }
+        [pscustomobject]@{ Id = $_.id; Model = $_.name; CharsPerToken = $_.charsPerToken; ContextWindow = $win }
+    } | Format-Table -AutoSize
+    return
+}
+
+# The three context cost measures in plain words; graph.json keeps the keys needed / opened / reachable
+$CostLabel = @{ needed = 'Code it runs'; opened = 'Code you read'; reachable = 'Code it depends on' }
 
 function N($v) { if ($null -eq $v) { '' } else { [string]::Format($Inv, '{0:N0}', [double]$v) } }
 function F1($v) { if ($null -eq $v) { '' } else { [string]::Format($Inv, '{0:0.0}', [double]$v) } }
@@ -129,6 +175,14 @@ function Compare-Snapshots([string]$BeforePath, [string]$AfterPath, [string]$Tar
         & $add "| Entry point total CC (median) | $(N $bCc.median) | $(N $aCc.median) | $(& $delta $bCc.median $aCc.median) |"
         & $add "| Entry point classes touched (median) | $(N $bCls.median) | $(N $aCls.median) | $(& $delta $bCls.median $aCls.median) |"
         & $add "| Entry point call depth (median) | $(N $bDep.median) | $(N $aDep.median) | $(& $delta $bDep.median $aDep.median) |"
+        if ($null -ne $bE[0].opened -and $null -ne $aE[0].opened) {
+            foreach ($k in 'needed', 'opened', 'reachable') {
+                foreach ($u in 'lines', 'tokens') {
+                    $bs = Get-Stats ($bE | ForEach-Object { $_.$k.$u }); $as = Get-Stats ($aE | ForEach-Object { $_.$k.$u })
+                    & $add "| $($CostLabel[$k]) per entry point: $u (median) | $(N $bs.median) | $(N $as.median) | $(& $delta $bs.median $as.median) |"
+                }
+            }
+        }
     }
 
     if ($B.meta.git -and $A.meta.git) {
@@ -281,6 +335,7 @@ function New-StarterConfig([string]$RepoRoot, [string]$ConfigName, [string]$Path
     $cfgOut = [ordered]@{
         name                 = $ConfigName
         root                 = $repo.Replace('\', '/')
+        model                = $DefaultModel
         _notes               = $notes
         include              = @($include)
         exclude              = @('/Migrations/', '\.Designer\.cs$', '\.g\.cs$')
@@ -334,17 +389,34 @@ $configPath = (Resolve-Path $Config).Path
 $cfg = Get-Content $configPath -Raw | ConvertFrom-Json
 $root = [IO.Path]::GetFullPath($cfg.root, (Split-Path $configPath))
 
+# --- tokens: which model they are estimated for ---
+$modelId = if ($Model) { $Model } else { $cfg.model }
+$tokens = [ordered]@{ model = $null; modelName = $null; context = $null; charsPerToken = 4.0 }
+if ($modelId) {
+    if (-not $Models.Contains($modelId)) {
+        throw "Unknown model '$modelId'. Pass -ListModels to see built-in models ($($Models.Keys -join ', ')), or leave out the model and set charsPerToken in the config."
+    }
+    $mi = $Models[$modelId]
+    $tokens.model = $mi.id; $tokens.modelName = $mi.name; $tokens.context = $mi.context; $tokens.charsPerToken = $mi.charsPerToken
+}
+if ($cfg.charsPerToken) { $tokens.charsPerToken = [double]$cfg.charsPerToken }
+$cpt = [string]::Format($Inv, '{0:0.##}', $tokens.charsPerToken)
+$tokens.note = if ($tokens.model) { "estimated for $($tokens.modelName) at $cpt characters per token" } else { "estimated at $cpt characters per token" }
+
 # --- verify .NET 10+ SDK ---
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     throw 'dotnet SDK 10.0 or later is required to run src/Footprint.cs.'
 }
 
 # --- run single-file C# analyzer (Roslyn MSBuildWorkspace + CodeAnalysisMetricData) ---
+# The first run downloads the analyzer's own NuGet packages (Roslyn, MSBuild locator) once; later runs use the cache.
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $tmpGraph = Join-Path ([IO.Path]::GetTempPath()) ("footprint-" + [guid]::NewGuid().ToString('n').Substring(0, 8) + '.json')
 $analyzerCs = Join-Path $PSScriptRoot 'src/Footprint.cs'
+$analyzerArgs = @($configPath, $tmpGraph, '--chars-per-token', $cpt)
+if ($Restore) { $analyzerArgs += '--restore' }
 try {
-    & dotnet run $analyzerCs -- $configPath $tmpGraph
+    & dotnet run $analyzerCs -- @analyzerArgs
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $tmpGraph)) {
         throw "Footprint.cs failed with exit code $LASTEXITCODE"
     }
@@ -357,7 +429,16 @@ $graph = $graphJson | ConvertFrom-Json -Depth 64
 $t = $graph.totals
 Write-Host "Analysed $($t.projects) project(s), $($t.files) files, $($t.types) types, $($t.methods) methods in $([int]$sw.Elapsed.TotalSeconds)s"
 Write-Host "  MI: $($t.mi) (min method $($t.minMethodMi)) | CC: $($t.cc) (max method $($t.maxMethodCc)) | Coupling: avg $($t.avgCoupling), max $($t.maxCoupling) | Cycles: $($t.moduleCycles) module, $($t.classCycles) class"
+$allEntries = @($graph.entries)
+if ($allEntries.Count -gt 0) {
+    $med = { param($k, $u) (Get-Stats ($allEntries | ForEach-Object { $_.$k.$u })).median }
+    $mfiles = (Get-Stats ($allEntries | ForEach-Object { $_.opened.files.Count })).median
+    Write-Host "  To change a typical feature you read $(N (& $med opened lines)) lines in $(N $mfiles) files; $(N (& $med needed lines)) of them run; it depends on $(N (& $med reachable lines)) lines. (median of $($allEntries.Count) entry points)"
+}
 if ($t.unassigned -gt 0) { Write-Host "  Unassigned types: $($t.unassigned)" }
+if ($t.compileErrors -gt 0) {
+    Write-Warning "$($t.compileErrors) compile error(s) in $(@($graph.diagnostics).Count) project(s): call trees, dependencies and metrics miss whatever did not resolve. See report.md. Projects that were never restored need -Restore or ``dotnet restore``."
+}
 if (@($graph.warnings).Count -gt 0) { Write-Host "  Workspace warnings: $(@($graph.warnings).Count) (see graph.json)" }
 
 # --- git: commit identity, PR spread, and per-file churn hotspots ---
@@ -496,6 +577,7 @@ $meta = [ordered]@{
     version     = $FootprintVersion
     url         = $FootprintUrl
     config      = Split-Path $configPath -Leaf
+    tokens      = $tokens
     git         = $gitStats
     changes     = $changes
     hotspots    = $hotspots
@@ -522,15 +604,25 @@ function Add([string]$s = '') { [void]$sb.AppendLine($s) }
 Add "# Footprint: $($cfg.name)"
 Add
 Add "Commit ``$commit`` ($commitDate), generated $($meta.generatedAt) by [Footprint $FootprintVersion]($FootprintUrl) from ``$($meta.config)``."
-Add 'Metrics: Roslyn `CodeAnalysisMetricData` (Visual Studio Enterprise standard formulas).'
+Add "Code metrics: Roslyn ``CodeAnalysisMetricData`` (Visual Studio formulas). Tokens: $($tokens.note)."
 Add
+
+if ($t.compileErrors -gt 0) {
+    Add '> [!WARNING]'
+    Add "> **The code did not compile: $(N $t.compileErrors) error(s).** Calls, dependencies and types that did not resolve are missing, so the numbers below are lower than they should be. Restore and build the solution (or run with ``-Restore``) and run again."
+    Add '>'
+    foreach ($d in $graph.diagnostics) {
+        Add "> - **$($d.project)**: $(N $d.errors) error(s), e.g. ``$(($d.samples | Select-Object -First 1) -replace '`', "'")``"
+    }
+    Add
+}
 
 Add '## Summary'
 Add
 Add '| Metric | Value | Status / Detail |'
 Add '|---|---:|---|'
 Add "| Projects / Files | $(N $t.projects) / $(N $t.files) | $(N $t.types) types ($(N $t.publicTypes) public), $(N $t.methods) methods |"
-Add "| Source / Executable lines | $(N $t.sourceLines) / $(N $t.executableLines) | |"
+Add "| Source / Executable lines | $(N $t.sourceLines) / $(N $t.executableLines) | $(N $t.lines) physical lines, $(N $t.tokens) tokens |"
 Add "| Maintainability Index (0-100) | $(N $t.mi) | Lowest method: $(MiBadge $t.minMethodMi); Red (<10): $($t.miRed), Yellow (10-19): $($t.miYellow), Green (20+): $($t.miGreen) |"
 Add "| Cyclomatic Complexity | $(N $t.cc) | Max method: $(CcBadge $t.maxMethodCc); Red (>20): $($t.ccRed), Yellow (11-20): $($t.ccYellow) |"
 Add "| Class Coupling | avg $(F1 $t.avgCoupling) / max $(N $t.maxCoupling) | Red (>30): $($t.couplingRed), Yellow (16-30): $($t.couplingYellow) |"
@@ -541,14 +633,75 @@ Add "| Entry points | $(N $t.entryPoints) | |"
 foreach ($c in $graph.counters) { Add "| $($c.label) | $(N $c.count) | |" }
 Add
 
+$entries = @($graph.entries)
+if ($entries.Count -gt 0) {
+    $ml = { param($k) (Get-Stats ($entries | ForEach-Object { $_.$k.lines })).median }
+    $mf = (Get-Stats ($entries | ForEach-Object { $_.opened.files.Count })).median
+    Add '## How much code do you have to read to change one thing?'
+    Add
+    Add "To change a typical feature you read **$(N (& $ml opened)) lines in $(N $mf) files**. Only **$(N (& $ml needed)) lines** of that actually run for the feature. Through its dependencies it is wired to **$(N (& $ml reachable)) lines** that a change could affect. Smaller is better."
+    Add
+    Add '- **Code it runs**: the methods the feature executes (following calls through interfaces) plus the data types they use.'
+    Add '- **Code you read**: the whole files those methods and types live in: what you open to follow the feature.'
+    Add '- **Code it depends on**: the whole files of everything the feature is wired to through dependency injection, called or not.'
+    Add
+    Add '"Typical" is the median of all entry points (controller actions, endpoints, jobs, handlers). The viewer''s Guide tab explains the measures with an example.'
+    Add
+    Add '| Measure | Typical (median) | Worst 10% (p90) | Largest |'
+    Add '|---|---:|---:|---:|'
+    foreach ($k in 'needed', 'opened', 'reachable') {
+        $sl = Get-Stats ($entries | ForEach-Object { $_.$k.lines })
+        $st = Get-Stats ($entries | ForEach-Object { $_.$k.tokens })
+        Add "| $($CostLabel[$k]) | $(N $sl.median) lines, $(N $st.median) tokens | $(N $sl.p90) lines, $(N $st.p90) tokens | $(N $sl.max) lines, $(N $st.max) tokens |"
+    }
+    $st = Get-Stats ($entries | ForEach-Object { $_.opened.files.Count })
+    Add "| Files you read | $($st.median) | $($st.p90) | $($st.max) |"
+    $st = Get-Stats ($entries | ForEach-Object depth)
+    Add "| Call depth | $($st.median) | $($st.p90) | $($st.max) |"
+    $st = Get-Stats ($entries | ForEach-Object { $_.modules.Count })
+    Add "| Modules on the call path | $($st.median) | $($st.p90) | $($st.max) |"
+    Add
+    if ($tokens.context) {
+        $maxOpened = ($entries | Measure-Object { $_.opened.tokens } -Maximum).Maximum
+        Add "For an AI coding agent: the largest amount of code you read is $(F1 (100.0 * $maxOpened / $tokens.context))% of the $(N $tokens.context)-token context window of $($tokens.modelName)."
+        Add
+    }
+    Add '### The most expensive entry points'
+    Add
+    Add '| Entry point | Module | Code it runs | Code you read | Code it depends on | Files you read | Depth | Classes | Modules |'
+    Add '|---|---|---:|---:|---:|---:|---:|---:|---:|'
+    foreach ($e in ($entries | Sort-Object { $_.opened.tokens } -Descending | Select-Object -First 20)) {
+        Add "| ``$($e.id)`` | $(ModName $e.module) | $(N $e.needed.lines) lines / $(N $e.needed.tokens) tk | $(N $e.opened.lines) / $(N $e.opened.tokens) tk | $(N $e.reachable.lines) / $(N $e.reachable.tokens) tk | $($e.opened.files.Count) | $($e.depth) | $($e.classes) | $($e.modules.Count) |"
+    }
+    Add
+    $leverage = @($graph.types | Where-Object { $_.reachEntries -gt 0 -and -not $_.isEntryPoint } | Sort-Object { -$_.reachEntries }, { -$_.lines } | Select-Object -First 10)
+    if ($leverage.Count -gt 0) {
+        Add '### Classes reached by the most entry points'
+        Add
+        Add 'A change to one of these classes can affect every entry point that reaches it through its dependencies.'
+        Add
+        Add '| Class | Module | Entry points | Lines | MI | CC |'
+        Add '|---|---|---:|---:|---:|---:|'
+        foreach ($c in $leverage) { Add "| ``$($c.name)`` | $(ModName $c.module) | $($c.reachEntries) of $($entries.Count) | $(N $c.lines) | $($c.mi) | $($c.cc) |" }
+        Add
+    }
+}
+
 if (@($graph.assemblies).Count -gt 0) {
     Add '## Assemblies'
     Add
     Add '| Project | MI (0-100) | Cyclomatic Complexity | Class Coupling | Depth of Inheritance | Source Lines | Executable Lines |'
     Add '|---|---:|---:|---:|---:|---:|---:|'
     foreach ($a in $graph.assemblies) {
-        Add "| $($a.project) | $($a.mi) | $(N $a.cc) | $(N $a.coupling) | $($a.dit) | $(N $a.sourceLines) | $(N $a.executableLines) |"
+        $mark = if ($a.approximate) { ' ≈' } else { '' }
+        Add "| $($a.project)$mark | $($a.mi) | $(N $a.cc) | $(N $a.coupling) | $($a.dit) | $(N $a.sourceLines) | $(N $a.executableLines) |"
     }
+    Add
+    if (@($graph.assemblies | Where-Object approximate).Count -gt 0) {
+        Add '≈ Some of this project''s files are left out by the include/exclude rules, so its row is rolled up from the included types (MI averaged, coupling as the union of coupled types). Visual Studio would show different numbers for the whole assembly.'
+        Add
+    }
+    Add 'The overall Maintainability Index in the summary is the average of the assemblies'' MI.'
     Add
 }
 
@@ -642,9 +795,8 @@ foreach ($r in $matrixIds) {
 }
 Add
 
-$entries = @($graph.entries)
 if ($entries.Count -gt 0) {
-    Add '## Entry Points'
+    Add '## Entry Points (complexity)'
     Add
     Add '| Entry point | Kind | Module | Depth | Methods | Classes | Modules | Total CC | Lowest MI | Exec Lines |'
     Add '|---|---|---|---:|---:|---:|---:|---:|---:|---:|'

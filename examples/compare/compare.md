@@ -1,7 +1,7 @@
 # Footprint comparison: Shop, layered vs. Shop, vertical slices
 
-- **Before:** Shop, layered (commit `e241f97`)
-- **After:** Shop, vertical slices (commit `e241f97`)
+- **Before:** Shop, layered (commit `c84dae6`)
+- **After:** Shop, vertical slices (commit `c84dae6`)
 
 | Metric | Shop, layered | Shop, vertical slices | Change |
 |---|---:|---:|---:|
@@ -27,6 +27,12 @@
 | Entry point total CC (median) | 23 | 12 | -11 (-48%) |
 | Entry point classes touched (median) | 10 | 5 | -5 (-50%) |
 | Entry point call depth (median) | 4 | 3 | -1 (-25%) |
+| Code it runs per entry point: lines (median) | 103 | 55 | -48 (-47%) |
+| Code it runs per entry point: tokens (median) | 1,393 | 829 | -564 (-40%) |
+| Code you read per entry point: lines (median) | 501 | 138 | -363 (-72%) |
+| Code you read per entry point: tokens (median) | 5,438 | 1,374 | -4,064 (-75%) |
+| Code it depends on per entry point: lines (median) | 483 | 109 | -374 (-77%) |
+| Code it depends on per entry point: tokens (median) | 4,996 | 1,018 | -3,978 (-80%) |
 
 ## Largest class metric changes
 
