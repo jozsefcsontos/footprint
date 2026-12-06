@@ -10,7 +10,7 @@
     --plane: #f3f4f6; --surface: #ffffff; --surface-2: #f8f9fa; --ink: #141b24; --ink-2: #55606e;
     --rule: #dde2e8; --rule-2: #c5ccd5;
     --accent: #1a62bd; --wash: rgba(26, 98, 189, .07); --sel: rgba(26, 98, 189, .14);
-    --bar: #257de0; --bar-before: #94a0ae; --bar-deps: #7a5bc7; --track: #e6eaef; --heat: 37, 125, 224;
+    --bar: #257de0; --bar-deps: #7a5bc7; --track: #e6eaef; --heat: 37, 125, 224;
     --good: #137333; --good-bg: rgba(19, 115, 51, .11);
     --warn: #b06000; --warn-bg: rgba(217, 119, 6, .14);
     --bad: #c5221f; --bad-bg: rgba(197, 34, 31, .12);
@@ -24,7 +24,7 @@
       --plane: #11151b; --surface: #181e26; --surface-2: #1f2630; --ink: #e8edf2; --ink-2: #98a4b2;
       --rule: #28313c; --rule-2: #394452;
       --accent: #68aaf5; --wash: rgba(104, 170, 245, .09); --sel: rgba(104, 170, 245, .18);
-      --bar: #3b8eed; --bar-before: #626e7c; --bar-deps: #9d84e8; --track: #252d37; --heat: 59, 142, 237;
+      --bar: #3b8eed; --bar-deps: #9d84e8; --track: #252d37; --heat: 59, 142, 237;
       --good: #4ade80; --good-bg: rgba(74, 222, 128, .13);
       --warn: #fbbf24; --warn-bg: rgba(251, 191, 36, .14);
       --bad: #f87171; --bad-bg: rgba(248, 113, 113, .16);
@@ -35,7 +35,7 @@
     --plane: #11151b; --surface: #181e26; --surface-2: #1f2630; --ink: #e8edf2; --ink-2: #98a4b2;
     --rule: #28313c; --rule-2: #394452;
     --accent: #68aaf5; --wash: rgba(104, 170, 245, .09); --sel: rgba(104, 170, 245, .18);
-    --bar: #3b8eed; --bar-before: #626e7c; --bar-deps: #9d84e8; --track: #252d37; --heat: 59, 142, 237;
+    --bar: #3b8eed; --bar-deps: #9d84e8; --track: #252d37; --heat: 59, 142, 237;
     --good: #4ade80; --good-bg: rgba(74, 222, 128, .13);
     --warn: #fbbf24; --warn-bg: rgba(251, 191, 36, .14);
     --bad: #f87171; --bad-bg: rgba(248, 113, 113, .16);
@@ -57,7 +57,6 @@
   .mast-actions { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
   .btn { font: 13px/1 var(--text); padding: 8px 12px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--surface); color: var(--ink); cursor: pointer; white-space: nowrap; }
   .btn:hover { background: var(--wash); border-color: var(--accent); color: var(--accent); }
-  .btn.active { background: var(--sel); border-color: var(--accent); color: var(--accent); }
 
   .tabs { position: sticky; top: 0; z-index: 6; background: var(--plane); border-bottom: 1px solid var(--rule-2); }
   .tabs .page { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -197,19 +196,6 @@
   .matrix-detail h3 { font: 600 15px/1.3 var(--display); margin: 0 0 8px; }
   .matrix-detail ul { margin: 6px 0 0; padding-left: 18px; }
 
-  /* comparison */
-  .cmp-bar { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--rule); border-radius: 7px; padding: 14px 18px; margin-bottom: 16px; }
-  .cmp-bar .names { font: 600 17px/1.3 var(--display); }
-  .paired { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
-  .pair-card { background: var(--surface); border: 1px solid var(--rule); border-radius: 7px; padding: 14px 16px; }
-  .pair-card h4 { font: 600 14px/1.3 var(--display); margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .pair-row { display: grid; grid-template-columns: 62px 1fr 78px; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
-  .pair-row .trk { height: 10px; background: var(--track); border-radius: 3px; overflow: hidden; }
-  .pair-row .fl { height: 100%; border-radius: 3px; }
-  .pair-row .fl.before { background: var(--bar-before); }
-  .pair-row .fl.after { background: var(--bar); }
-  .pair-row .num { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-
   /* context cost: Needed / Opened / Reachable on one shared scale */
   .cost { background: var(--surface); border: 1px solid var(--rule); border-radius: 7px; padding: 14px 18px; margin: 0 0 22px; }
   .cost.clickable { cursor: pointer; }
@@ -258,7 +244,7 @@
 
   @media (max-width: 1050px) {
     .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .grid-2, .split, .paired { grid-template-columns: 1fr; }
+    .grid-2, .split { grid-template-columns: 1fr; }
     .detail { position: static; max-height: none; }
   }
   @media (max-width: 600px) {
@@ -272,15 +258,12 @@
   <div class="page">
     <div><h1 id="title"></h1><p id="subtitle"></p></div>
     <div class="mast-actions">
-      <input type="file" id="cmp-file" accept=".json,application/json" hidden>
-      <button class="btn" id="btn-compare" title="Load another snapshot's graph.json to compare before and after">Compare snapshot…</button>
       <button class="btn" id="btn-theme" title="Switch theme">Theme: Auto</button>
     </div>
   </div>
 </header>
 <nav class="tabs" aria-label="Views"><div class="page"><div role="tablist" id="nav"></div></div></nav>
 <main class="page">
-  <section role="tabpanel" id="s-compare"></section>
   <section role="tabpanel" id="s-summary"></section>
   <section role="tabpanel" id="s-metrics"></section>
   <section role="tabpanel" id="s-deps"></section>
@@ -289,7 +272,7 @@
   <section role="tabpanel" id="s-guide"></section>
 </main>
 
-<script>const DATA = /*__DATA__*/null; const COMPARE = /*__COMPARE__*/null;</script>
+<script>const DATA = /*__DATA__*/null;</script>
 <script>
 (function () {
   if (!DATA || !DATA.graph || !DATA.meta) {
@@ -298,8 +281,6 @@
     return;
   }
   const G = DATA.graph, M = DATA.meta;
-  let BASE = COMPARE || null;
-  let CURR = DATA;
 
   const $ = (s, el = document) => el.querySelector(s);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -396,18 +377,14 @@
   // Tabs
   let tabs = [], activeTab = 'summary';
   function buildTabs() {
-    tabs = [];
-    if (BASE) tabs.push(['compare', 'Comparison']);
-    tabs.push(['summary', 'Summary'], ['metrics', 'Code Metrics'], ['deps', 'Dependencies']);
+    tabs = [['summary', 'Summary'], ['metrics', 'Code Metrics'], ['deps', 'Dependencies']];
     if ((G.entries || []).length > 0) tabs.push(['entries', 'Entry Points']);
     if (M.git) tabs.push(['git', 'Git History']);
     tabs.push(['guide', 'Guide']);
     $('#nav').innerHTML = tabs.map(([id, l]) => `<button role="tab" id="tab-${id}" aria-controls="s-${id}" data-t="${id}">${l}</button>`).join('');
-    $('#btn-compare').classList.toggle('active', !!BASE);
-    $('#btn-compare').textContent = BASE ? 'Change comparison…' : 'Compare snapshot…';
   }
   function show(id) {
-    if (!tabs.some(t => t[0] === id)) id = BASE ? 'compare' : 'summary';
+    if (!tabs.some(t => t[0] === id)) id = 'summary';
     activeTab = id;
     document.querySelectorAll('[role="tab"]').forEach(b => {
       const on = b.dataset.t === id;
@@ -458,132 +435,6 @@
   }
 
   const open = {};
-
-  // ========== COMPARISON TAB ==========
-  function renderCompare() {
-    const el = $('#s-compare');
-    if (!BASE) { el.innerHTML = ''; return; }
-    const bM = BASE.meta || {}, aM = CURR.meta || {}, bT = BASE.graph.totals, aT = CURR.graph.totals;
-    let bName = bM.name || 'Before', aName = aM.name || 'After';
-    if (bName === aName) {
-      const sameCommit = (bM.commit || '') === (aM.commit || '');
-      bName += sameCommit ? ` (${bM.commit || 'before'}, ${bM.generatedAt || 'before'})` : ` (${bM.commit || 'before'})`;
-      aName += sameCommit ? ` (${aM.commit || 'after'}, ${aM.generatedAt || 'after'})` : ` (${aM.commit || 'after'})`;
-    }
-
-    const deltaBadge = (bv, av, lowerBetter = true, dec = 0) => {
-      const d = av - bv;
-      if (Math.abs(d) < 0.0001) return '<span class="badge flat">0</span>';
-      const sign = d > 0 ? '+' : '';
-      const pct = bv > 0 ? ` (${sign}${Math.round(100 * d / bv)}%)` : '';
-      const cls = lowerBetter === null ? 'flat' : (lowerBetter ? (d < 0 ? 'good' : 'bad') : (d > 0 ? 'good' : 'bad'));
-      const num = dec ? d.toFixed(dec) : fmt(d);
-      return `<span class="badge ${cls}">${sign}${num}${pct}</span>`;
-    };
-
-    const pairCard = (title, bv, av, unit, lowerBetter) => {
-      const mx = Math.max(bv || 0, av || 0, 1);
-      const bw = bv ? Math.max(2, 100 * bv / mx) : 0;
-      const aw = av ? Math.max(2, 100 * av / mx) : 0;
-      return `<div class="pair-card"><h4><span>${esc(title)}</span>${deltaBadge(bv || 0, av || 0, lowerBetter)}</h4>
-        <div class="pair-row"><span class="sub">Before</span><span class="trk"><span class="fl before" style="display:block;width:${bw}%"></span></span><span class="num">${fmt(bv || 0)} ${unit}</span></div>
-        <div class="pair-row"><span class="sub">After</span><span class="trk"><span class="fl after" style="display:block;width:${aw}%"></span></span><span class="num">${fmt(av || 0)} ${unit}</span></div></div>`;
-    };
-
-    const rows = [
-      ['Projects', bT.projects, aT.projects, null, 0],
-      ['Files', bT.files, aT.files, null, 0],
-      ['Source lines', bT.sourceLines, aT.sourceLines, null, 0],
-      ['Executable lines', bT.executableLines, aT.executableLines, null, 0],
-      ['Types', bT.types, aT.types, null, 0],
-      ['Methods', bT.methods, aT.methods, null, 0],
-      ['Maintainability Index (0–100)', bT.mi, aT.mi, false, 0],
-      ['Lowest Method MI', bT.minMethodMi, aT.minMethodMi, false, 0],
-      ['Methods with MI < 20 (Yellow/Red)', (bT.miRed || 0) + (bT.miYellow || 0), (aT.miRed || 0) + (aT.miYellow || 0), true, 0],
-      ['Cyclomatic Complexity (total)', bT.cc, aT.cc, true, 0],
-      ['Max Method Cyclomatic Complexity', bT.maxMethodCc, aT.maxMethodCc, true, 0],
-      ['Methods with CC > 20 (Red)', bT.ccRed, aT.ccRed, true, 0],
-      ['Avg Class Coupling', bT.avgCoupling, aT.avgCoupling, true, 1],
-      ['Max Class Coupling', bT.maxCoupling, aT.maxCoupling, true, 0],
-      ['Classes with Coupling > 30 (Red)', bT.couplingRed, aT.couplingRed, true, 0],
-      ['Max Depth of Inheritance', bT.maxDit, aT.maxDit, true, 0],
-      ['Cross-module dependencies', bT.crossModuleEdges, aT.crossModuleEdges, true, 0],
-      ['Module dependency cycles', bT.moduleCycles, aT.moduleCycles, true, 0],
-      ['Class dependency cycles', bT.classCycles, aT.classCycles, true, 0]
-    ];
-    const bCost = costMedians(BASE.graph), aCost = costMedians(CURR.graph);
-    if (bCost && aCost) {
-      rows.unshift(
-        ['Code it runs per entry point (median lines)', bCost.needed.lines, aCost.needed.lines, true, 0],
-        ['Code you read per entry point (median lines)', bCost.opened.lines, aCost.opened.lines, true, 0],
-        ['Code you read per entry point (median tokens)', bCost.opened.tokens, aCost.opened.tokens, true, 0],
-        ['Code it depends on per entry point (median lines)', bCost.reachable.lines, aCost.reachable.lines, true, 0]
-      );
-    }
-    if (bM.git && aM.git && bM.git.prodProjects && aM.git.prodProjects) {
-      rows.push(
-        ['Merged PRs: production projects (median)', bM.git.prodProjects.median, aM.git.prodProjects.median, true, 0],
-        ['Merged PRs: production files (median)', bM.git.prodFiles.median, aM.git.prodFiles.median, true, 0]
-      );
-    }
-
-    const bMap = Object.fromEntries((BASE.graph.types || []).map(t => [t.id, t]));
-    const changed = (CURR.graph.types || []).filter(t => bMap[t.id]).map(t => {
-      const o = bMap[t.id];
-      return { id: t.id, name: t.name, miB: o.mi, miA: t.mi, miD: t.mi - o.mi, ccB: o.cc, ccA: t.cc, ccD: t.cc - o.cc, cpB: o.coupling, cpA: t.coupling, cpD: t.coupling - o.coupling };
-    }).filter(x => x.miD !== 0 || x.ccD !== 0 || x.cpD !== 0);
-
-    let h = `<div class="cmp-bar">
-      <div><div class="names">${esc(bName)} → ${esc(aName)}</div>
-      <div class="sub">Before: commit ${esc(bM.commit || 'n/a')} (${fmt(bT.sourceLines)} SLOC) · After: commit ${esc(aM.commit || 'n/a')} (${fmt(aT.sourceLines)} SLOC)</div></div>
-      <div><button class="btn" id="cmp-swap">Swap</button> <button class="btn" id="cmp-clear">Clear</button></div>
-    </div>
-    <div class="paired">
-      ${bCost && aCost ? pairCard('Code you read to change one thing (median)', bCost.opened.lines, aCost.opened.lines, 'lines', true)
-        + pairCard('Code it depends on (median)', bCost.reachable.lines, aCost.reachable.lines, 'lines', true) : ''}
-      ${pairCard('Maintainability Index (higher is better)', bT.mi, aT.mi, '/ 100', false)}
-      ${pairCard('Cyclomatic Complexity (total)', bT.cc, aT.cc, 'CC', true)}
-      ${pairCard('Max Class Coupling', bT.maxCoupling, aT.maxCoupling, 'types', true)}
-      ${pairCard('Cross-module Dependencies', bT.crossModuleEdges, aT.crossModuleEdges, 'deps', true)}
-    </div>
-    <h2>Summary Comparison</h2>
-    <div class="frame"><table><thead><tr><th>Metric</th><th class="n">${esc(bName)}</th><th class="n">${esc(aName)}</th><th class="n">Change</th></tr></thead>
-    <tbody>${rows.map(([l, bv, av, lb, dec]) => `<tr><td>${esc(l)}</td><td class="n">${dec ? fmt1(bv) : fmt(bv)}</td><td class="n">${dec ? fmt1(av) : fmt(av)}</td><td class="n">${deltaBadge(bv, av, lb, dec)}</td></tr>`).join('')}</tbody></table></div>`;
-
-    if (changed.length) {
-      h += `<h2>Class Metric Changes (${changed.length})</h2><div class="frame" id="cmp-types"></div>`;
-    }
-    el.innerHTML = h;
-    $('#cmp-swap').onclick = () => { const tmp = BASE; BASE = CURR; CURR = tmp; renderCompare(); };
-    $('#cmp-clear').onclick = () => { BASE = null; CURR = DATA; buildTabs(); renderCompare(); show('summary'); };
-    if (changed.length) {
-      makeTable($('#cmp-types'), [
-        { k: 'name', h: 'Class', v: x => x.name, f: x => CURR === DATA ? `<button class="link-btn code" data-open-type="${esc(x.id)}">${esc(x.name)}</button>` : esc(x.name) },
-        { k: 'miD', h: 'MI Change', n: 1, v: x => x.miD, f: x => `${x.miB} → ${x.miA} ${deltaBadge(x.miB, x.miA, false)}` },
-        { k: 'ccD', h: 'CC Change', n: 1, v: x => x.ccD, f: x => `${x.ccB} → ${x.ccA} ${deltaBadge(x.ccB, x.ccA, true)}` },
-        { k: 'cpD', h: 'Coupling Change', n: 1, v: x => x.cpD, f: x => `${x.cpB} → ${x.cpA} ${deltaBadge(x.cpB, x.cpA, true)}` }
-      ], changed, { sort: 'ccD', dir: -1 });
-      $('#cmp-types').addEventListener('click', e => {
-        const b = e.target.closest('[data-open-type]');
-        if (b && open.type) open.type(b.dataset.openType);
-      });
-    }
-  }
-
-  $('#btn-compare').addEventListener('click', () => $('#cmp-file').click());
-  $('#cmp-file').addEventListener('change', e => {
-    const f = e.target.files[0]; if (!f) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(reader.result);
-        if (!parsed?.graph?.totals || parsed.graph.totals.mi == null) throw new Error('Not a Footprint 1.0+ graph.json snapshot.');
-        BASE = parsed; CURR = DATA; buildTabs(); renderCompare(); show('compare');
-      } catch (err) { alert('Could not read snapshot: ' + err.message); }
-    };
-    reader.readAsText(f);
-    e.target.value = '';
-  });
 
   // ========== SUMMARY TAB ==========
   (function () {
@@ -1391,7 +1242,7 @@
       about ${(cost.opened.lines / Math.max(1, cost.needed.lines)).toFixed(1)} lines read per line that matters.
       Each feature is wired to ${plural(cost.reachable.lines, 'line')}, ${Math.round(100 * cost.reachable.lines / Math.max(1, t.lines))}% of the ${plural(t.lines, 'line')} in the codebase.</p>` : '';
     const toc = [['cost', 'What it takes to change one thing'], ['tokens', 'Tokens'], ['entries', 'Entry points'], ['metrics', 'Code metrics'],
-      ['deps', 'Dependency graph'], ['modules', 'Module metrics'], ['git', 'Git history'], ['compare', 'Comparing snapshots'], ['approx', 'Accuracy']];
+      ['deps', 'Dependency graph'], ['modules', 'Module metrics'], ['git', 'Git history'], ['approx', 'Accuracy']];
     $('#s-guide').innerHTML = `<div class="guide">
       <div class="guide-toc">${toc.map(([id, l]) => `<button class="help" data-guide="${id}">${l}</button>`).join('')}</div>
 
@@ -1479,10 +1330,6 @@
         </ul>
       </section>
 
-      <section id="guide-compare"><h2>Comparing snapshots</h2>
-        <p>Every run writes a snapshot. Take one before a refactoring and compare later ones against it with <b>Compare snapshot…</b> (top right) or <code>-Compare</code>: green changes are improvements, red ones got worse.</p>
-      </section>
-
       <section id="guide-approx"><h2>Accuracy</h2>
         <ul>
           <li>Footprint compiles the code with Roslyn. If it does not compile, whatever did not resolve is missing from the call trees and dependencies, and the summary shows a warning.</li>
@@ -1494,8 +1341,7 @@
   })();
 
   buildTabs();
-  renderCompare();
-  const initial = location.hash ? location.hash.slice(1) : (BASE ? 'compare' : 'summary');
+  const initial = location.hash ? location.hash.slice(1) : 'summary';
   show(initial);
 })();
 </script>

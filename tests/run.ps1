@@ -1,9 +1,9 @@
 ﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
-    Runs footprint.ps1 (1.1.1) on tests/shop and examples/ and verifies the context cost per entry point
+    Runs footprint.ps1 (2.0.0) on tests/shop and examples/ and verifies the context cost per entry point
     (Needed / Opened / Reachable, lines and tokens), Visual Studio Code Metrics, semantic dependencies, cycle
-    detection, call trees, compile-error reporting, git churn/PR spread, -Repo, -Compare and -ListModels.
+    detection, call trees, compile-error reporting, git churn/PR spread, -Repo and -ListModels.
 
     By default footprint.ps1 restores the fixture offline, from the local NuGet cache. On a machine whose cache
     does not have the fixture's packages yet (Microsoft.EntityFrameworkCore 9.0.20), pass -Restore once.
@@ -93,7 +93,7 @@ try {
         Check "$f written" (Test-Path (Join-Path $out $f)) $true
     }
     $version = [regex]::Match((Get-Content (Join-Path $repo 'footprint.ps1') -Raw), "\`$FootprintVersion = '([^']+)'").Groups[1].Value
-    Check 'version is 1.1.1' $version '1.1.1'
+    Check 'version is 2.0.0' $version '2.0.0'
     Check 'version in graph.json' $meta.version $version
     Check 'version in report.md' ($md.Contains("by [Footprint $version](https://github.com/jozsefcsontos/footprint)")) $true
     Check 'report.md has the context cost section in plain words' ($md.Contains('## How much code do you have to read to change one thing?') -and $md.Contains('| Code it runs |') -and $md.Contains('| Code it depends on |') -and -not ($md -match 'Needed|Reachable')) $true
@@ -371,19 +371,13 @@ try {
     Check 'compile errors: sample names the file' (@($broken.graph.diagnostics)[0].samples[0] -match '^src/Shop\.Catalog/Broken\.cs:2: CS0246') $true
     Check 'compile errors: report.md warns' ((Get-Content (Join-Path $repoOut 'report.md') -Raw).Contains('The code did not compile')) $true
 
-    # --- -Compare flow ---
-    $cmpDir = Join-Path $work 'cmp-out'
-    $cmpMd = (pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Compare (Join-Path $work 'example-layered') (Join-Path $work 'example-slices') -OutDir $cmpDir 2>&1) -join "`n"
-    Check '-Compare: exit 0' $LASTEXITCODE 0
-    Check '-Compare: markdown diff includes MI, CC, Coupling, Cycles' ($cmpMd.Contains('Maintainability Index (0-100)') -and $cmpMd.Contains('Cyclomatic Complexity (total)') -and $cmpMd.Contains('Module dependency cycles')) $true
-    Check '-Compare: markdown diff includes context cost' ($cmpMd.Contains('Code you read per entry point: lines (median)') -and $cmpMd.Contains('Code it depends on per entry point: tokens (median)')) $true
-    Check '-Compare: writes compare.md and comparison index.html' ((Test-Path (Join-Path $cmpDir 'compare.md')) -and (Test-Path (Join-Path $cmpDir 'index.html'))) $true
-    $cmpHtml = Get-Content (Join-Path $cmpDir 'index.html') -Raw
-    Check 'viewer: has a Guide tab and no tooltips' ($cmpHtml.Contains("['guide', 'Guide']") -and $cmpHtml.Contains('id="guide-cost"') -and -not $cmpHtml.Contains('data-tip')) $true
-    $typeDetailFn = [regex]::Match($cmpHtml, 'function showTypeDetail\(t\) \{[\s\S]*?\n    \}').Value
-    $edgeDetailFn = [regex]::Match($cmpHtml, 'function showEdgeDetail\(r, c\) \{[\s\S]*?\n    \}').Value
+    # --- viewer HTML checks ---
+    $viewerHtml = Get-Content (Join-Path $out 'index.html') -Raw
+    Check 'viewer: embeds snapshot data' (-not $viewerHtml.Contains('/*__DATA__*/null')) $true
+    Check 'viewer: has a Guide tab and no tooltips or compare UI' ($viewerHtml.Contains("['guide', 'Guide']") -and $viewerHtml.Contains('id="guide-cost"') -and -not $viewerHtml.Contains('data-tip') -and -not $viewerHtml.Contains('btn-compare') -and -not $viewerHtml.Contains('s-compare')) $true
+    $typeDetailFn = [regex]::Match($viewerHtml, 'function showTypeDetail\(t\) \{[\s\S]*?\n    \}').Value
+    $edgeDetailFn = [regex]::Match($viewerHtml, 'function showEdgeDetail\(r, c\) \{[\s\S]*?\n    \}').Value
     Check 'viewer: showTypeDetail uses e.via (not e.impls) and showEdgeDetail uses e.impls' ($typeDetailFn.Contains('e.via') -and -not $typeDetailFn.Contains('e.impls') -and $edgeDetailFn.Contains('e.impls.length')) $true
-    Check '-Compare: embeds both snapshots in index.html' (-not $cmpHtml.Contains('/*__COMPARE__*/null') -and $cmpHtml.Contains('Shop, layered') -and $cmpHtml.Contains('Shop, vertical slices')) $true
 }
 finally {
     if ($Keep) { Write-Host "Kept $work" }

@@ -4,7 +4,7 @@
 #:package Microsoft.CodeAnalysis.CSharp.Workspaces@5.6.0
 #:package Microsoft.CodeAnalysis.AnalyzerUtilities@5.6.0
 
-// Footprint 1.1.1 — how much code you have to read to change one thing, plus standard C# code metrics.
+// Footprint 2.0.0 — how much code you have to read to change one thing, plus standard C# code metrics.
 // Uses Roslyn MSBuildWorkspace / SemanticModel for exact dependencies, call trees and the context cost of each
 // entry point (Needed / Opened / Reachable), and Microsoft's CodeAnalysisMetricData for Visual Studio Code Metrics.
 //

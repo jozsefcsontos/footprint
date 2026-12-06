@@ -2,13 +2,13 @@
 
 How much code do you have to read to change one thing?
 
-Footprint measures that for a C# codebase. For every entry point (a controller action, a Minimal API endpoint, a job, a hosted service, a message handler) it follows the calls and the injected dependencies and reports how much code sits behind it, in lines and in AI tokens. It also computes the standard Visual Studio code metrics, module dependencies and cycles, and git churn hotspots, and it compares snapshots before and after a refactoring.
+Footprint measures that for a C# codebase. For every entry point (a controller action, a Minimal API endpoint, a job, a hosted service, a message handler) it follows the calls and the injected dependencies and reports how much code sits behind it, in lines and in AI tokens. It also computes the standard Visual Studio code metrics, module dependencies and cycles, and git churn hotspots.
 
 Use it to take a baseline before a refactoring (to a modular monolith, vertical slices, ...) and to track the snapshots after it. It also answers a newer question: how much context an AI coding agent, or a new team member, has to load before they can safely touch a feature.
 
 - **Semantic analysis.** Loads your projects through Roslyn (`MSBuildWorkspace`, `SemanticModel`), so `var`, overloads, generics, extension methods, lambdas and external base classes resolve exactly.
 - **Visual Studio Code Metrics.** Maintainability Index (0–100), Cyclomatic Complexity, Class Coupling, Depth of Inheritance, Source and Executable Lines from Microsoft's `CodeAnalysisMetricData`, the engine behind Visual Studio's Code Metrics window.
-- **Single-file C# script + thin PowerShell wrapper.** The analyzer is [src/Footprint.cs](src/Footprint.cs) (a `.NET 10+` file-based app); [footprint.ps1](footprint.ps1) wraps it to write reports, git stats and comparisons.
+- **Single-file C# script + thin PowerShell wrapper.** The analyzer is [src/Footprint.cs](src/Footprint.cs) (a `.NET 10+` file-based app); [footprint.ps1](footprint.ps1) wraps it to write reports and git stats.
 - **Offline.** Writes a static HTML viewer (`index.html`), `report.md` and `graph.json`; nothing leaves your machine. See [Offline use](#offline-use) for the two places where NuGet is involved.
 
 ## What it measures
@@ -91,7 +91,7 @@ Two numbers are slightly worse in the slices version, and both are small: the av
 | Entry point total CC (median) | 23 | 12 | -48% |
 | Entry point classes touched (median) | 10 | 5 | -50% |
 
-See [`examples/layered/report/report.md`](examples/layered/report/report.md), [`examples/slices/report/report.md`](examples/slices/report/report.md), [`examples/compare/compare.md`](examples/compare/compare.md), or open `examples/compare/index.html`.
+See [`examples/layered/report/report.md`](examples/layered/report/report.md) and [`examples/slices/report/report.md`](examples/slices/report/report.md), or open their `index.html` viewers.
 
 ## Quick start
 
@@ -130,23 +130,10 @@ pwsh ./footprint.ps1 -Config ./out/my-app/my-app.json -Open
 
 Each run writes a snapshot folder `<date>-<commit>/` next to the config file containing `index.html`, `report.md`, `graph.json`, and `config.json`.
 
-## Comparing snapshots
-
-```powershell
-# Terminal diff
-pwsh ./footprint.ps1 -Compare examples/layered/report examples/slices/report
-
-# Markdown diff + interactive comparison HTML viewer
-pwsh ./footprint.ps1 -Compare examples/layered/report examples/slices/report -OutDir ./out/diff -Open
-```
-
-You can also click **Compare snapshot…** in the top bar of any `index.html` and select another snapshot's `graph.json`.
-
 ## The viewer
 
-`index.html` opens on **Summary** and includes up to seven tabs:
+`index.html` opens on **Summary** and includes up to six tabs:
 
-- **Comparison** *(when comparing snapshots)*: Side-by-side paired bars, metric deltas, and class-level MI/CC/Coupling changes.
 - **Summary:** One plain sentence on how much code a typical change means (code you read / code it runs / code it depends on), 5 KPI health cards (Green / Yellow / Red), a warning when the code did not compile, Visual Studio Assemblies table, Top 10 lowest MI methods, highest CC methods, highest coupling classes, dependency cycles, and git refactoring hotspots.
 - **Code Metrics:** Expandable `Module → Class → Method` tree (plus flat `Classes` and `Methods` views), search (`/`), and health filter (`Red`, `Yellow`, `Green`).
 - **Dependencies:** Layered module graph (read top to bottom; dependencies that point up close a cycle; click a module to focus on its arrows), Robert C. Martin module table (`Ca`, `Ce`, `Instability`), clickable module matrix, and class dependency inspector.
@@ -188,7 +175,7 @@ Code that does not compile is still analysed, but anything that did not resolve 
 pwsh ./tests/run.ps1
 ```
 
-Runs Footprint on [`tests/shop`](tests/shop) (with a generated git history) and both `examples/`, checking the context cost per entry point (exact files, lines and tokens), Visual Studio Code Metrics, dependencies, cycles, call trees, compile-error reporting, git churn, token models, `-Repo`, and `-Compare`. The fixture uses the real `Microsoft.EntityFrameworkCore` 9.0.20 package and is restored offline from your NuGet cache; on a machine that does not have it cached yet, run `pwsh ./tests/run.ps1 -Restore` once.
+Runs Footprint on [`tests/shop`](tests/shop) (with a generated git history) and both `examples/`, checking the context cost per entry point (exact files, lines and tokens), Visual Studio Code Metrics, dependencies, cycles, call trees, compile-error reporting, git churn, token models, and `-Repo`. The fixture uses the real `Microsoft.EntityFrameworkCore` 9.0.20 package and is restored offline from your NuGet cache; on a machine that does not have it cached yet, run `pwsh ./tests/run.ps1 -Restore` once.
 
 ## License
 

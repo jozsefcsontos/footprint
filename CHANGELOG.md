@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-06
+
+### Removed
+
+- Removed snapshot comparison: `-Compare` in `footprint.ps1`, the **Comparison** tab and **Compare snapshot…** button in `src/viewer.html`, and `examples/compare/`. Generate separate reports to compare codebases or revisions.
+
+### Changed
+
+- Regenerated `examples/layered/report` and `examples/slices/report` with Footprint 2.0.0.
+
 ## [1.1.1] - 2026-12-05
 
 ### Fixed
@@ -147,7 +157,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Output per snapshot: `graph.json`, `report.md`, and `index.html`, a local viewer with no server and light and dark modes.
 - `-Init`: writes a starter config. It classifies projects, maps one module per project, detects entry points and the git merge convention, and writes notes.
 
-[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/jozsefcsontos/footprint/compare/v1.1.1...v2.0.0
 [1.1.1]: https://github.com/jozsefcsontos/footprint/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/jozsefcsontos/footprint/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/jozsefcsontos/footprint/compare/v0.4.0...v1.0.0

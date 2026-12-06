@@ -31,7 +31,6 @@
 .EXAMPLE
     pwsh ./footprint.ps1 -Repo C:/repos/my-app -Open
     pwsh ./footprint.ps1 -Config ./out/my-app/my-app.json -Model gpt-5
-    pwsh ./footprint.ps1 -Compare examples/layered/report examples/slices/report -OutDir examples/compare -Open
 #>
 [CmdletBinding(PositionalBinding = $false)]
 param(
@@ -41,7 +40,6 @@ param(
     [string]$Init,
     [string]$Name,
     [string]$Model,
-    [string[]]$Compare,
     [switch]$Open,
     [switch]$ListModels,
     [switch]$Restore,
@@ -52,7 +50,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # shown in the viewer and report.md, and written to graph.json; keep it in step with CHANGELOG.md
-$FootprintVersion = '1.1.1'
+$FootprintVersion = '2.0.0'
 $FootprintUrl = 'https://github.com/jozsefcsontos/footprint'
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -101,144 +99,6 @@ function Get-Stats([double[]]$values) {
     $s = $values | Sort-Object
     $pick = { param($q) $s[[Math]::Min($s.Count - 1, [int][Math]::Floor($q * ($s.Count - 1) + 0.5))] }
     [ordered]@{ count = $s.Count; median = & $pick 0.5; p90 = & $pick 0.9; max = $s[-1] }
-}
-
-function Resolve-GraphPath([string]$p) {
-    $full = (Resolve-Path $p).Path
-    if (Test-Path $full -PathType Container) { $full = Join-Path $full 'graph.json' }
-    if (-not (Test-Path $full -PathType Leaf)) { throw "Snapshot file not found: $full" }
-    $full
-}
-
-function Compare-Snapshots([string]$BeforePath, [string]$AfterPath, [string]$TargetDir, [switch]$OpenHtml) {
-    $delta = {
-        param([double]$a, [double]$b, [string]$fmt = '{0:N0}')
-        $d = $b - $a
-        if ([Math]::Abs($d) -lt 0.0001) { return '0' }
-        $sign = if ($d -gt 0) { '+' } else { '' }
-        $num = [string]::Format($Inv, $fmt, $d)
-        $pct = if ($a -gt 0) { " ($(if ($d -gt 0) { '+' } else { '' })$([int][Math]::Round(100.0 * $d / $a))%)" } else { '' }
-        "$sign$num$pct"
-    }
-
-    $beforeFile = Resolve-GraphPath $BeforePath
-    $afterFile = Resolve-GraphPath $AfterPath
-    $beforeRaw = [IO.File]::ReadAllText($beforeFile)
-    $afterRaw = [IO.File]::ReadAllText($afterFile)
-    $B = $beforeRaw | ConvertFrom-Json -Depth 64
-    $A = $afterRaw | ConvertFrom-Json -Depth 64
-
-    $bLabel = if ($B.meta.name) { $B.meta.name } else { Split-Path (Split-Path $beforeFile) -Leaf }
-    $aLabel = if ($A.meta.name) { $A.meta.name } else { Split-Path (Split-Path $afterFile) -Leaf }
-    if ($bLabel -eq $aLabel) {
-        $bLabel = "$bLabel ($($B.meta.commit), $($B.meta.generatedAt))"
-        $aLabel = "$aLabel ($($A.meta.commit), $($A.meta.generatedAt))"
-    }
-
-    $bt = $B.graph.totals
-    $at = $A.graph.totals
-    $sb = [Text.StringBuilder]::new()
-    $add = { param([string]$s = '') [void]$sb.AppendLine($s) }
-
-    & $add "# Footprint comparison: $bLabel vs. $aLabel"
-    & $add
-    & $add "- **Before:** $bLabel (commit ``$($B.meta.commit)``)"
-    & $add "- **After:** $aLabel (commit ``$($A.meta.commit)``)"
-    & $add
-    & $add "| Metric | $bLabel | $aLabel | Change |"
-    & $add "|---|---:|---:|---:|"
-    & $add "| Projects | $(N $bt.projects) | $(N $at.projects) | $(& $delta $bt.projects $at.projects) |"
-    & $add "| Files | $(N $bt.files) | $(N $at.files) | $(& $delta $bt.files $at.files) |"
-    & $add "| Source lines | $(N $bt.sourceLines) | $(N $at.sourceLines) | $(& $delta $bt.sourceLines $at.sourceLines) |"
-    & $add "| Executable lines | $(N $bt.executableLines) | $(N $at.executableLines) | $(& $delta $bt.executableLines $at.executableLines) |"
-    & $add "| Types | $(N $bt.types) | $(N $at.types) | $(& $delta $bt.types $at.types) |"
-    & $add "| Methods | $(N $bt.methods) | $(N $at.methods) | $(& $delta $bt.methods $at.methods) |"
-    & $add "| Maintainability Index (0-100) | $(N $bt.mi) | $(N $at.mi) | $(& $delta $bt.mi $at.mi) |"
-    & $add "| Lowest Method MI | $(N $bt.minMethodMi) | $(N $at.minMethodMi) | $(& $delta $bt.minMethodMi $at.minMethodMi) |"
-    & $add "| Methods with MI < 20 (Yellow/Red) | $(N ($bt.miRed + $bt.miYellow)) | $(N ($at.miRed + $at.miYellow)) | $(& $delta ($bt.miRed + $bt.miYellow) ($at.miRed + $at.miYellow)) |"
-    & $add "| Cyclomatic Complexity (total) | $(N $bt.cc) | $(N $at.cc) | $(& $delta $bt.cc $at.cc) |"
-    & $add "| Max Method Cyclomatic Complexity | $(N $bt.maxMethodCc) | $(N $at.maxMethodCc) | $(& $delta $bt.maxMethodCc $at.maxMethodCc) |"
-    & $add "| Methods with CC > 20 (Red) | $(N $bt.ccRed) | $(N $at.ccRed) | $(& $delta $bt.ccRed $at.ccRed) |"
-    & $add "| Avg Class Coupling | $(F1 $bt.avgCoupling) | $(F1 $at.avgCoupling) | $(& $delta $bt.avgCoupling $at.avgCoupling '{0:0.0}') |"
-    & $add "| Max Class Coupling | $(N $bt.maxCoupling) | $(N $at.maxCoupling) | $(& $delta $bt.maxCoupling $at.maxCoupling) |"
-    & $add "| Classes with Coupling > 30 (Red) | $(N $bt.couplingRed) | $(N $at.couplingRed) | $(& $delta $bt.couplingRed $at.couplingRed) |"
-    & $add "| Max Depth of Inheritance | $(N $bt.maxDit) | $(N $at.maxDit) | $(& $delta $bt.maxDit $at.maxDit) |"
-    & $add "| Cross-module dependencies | $(N $bt.crossModuleEdges) | $(N $at.crossModuleEdges) | $(& $delta $bt.crossModuleEdges $at.crossModuleEdges) |"
-    & $add "| Module dependency cycles | $(N $bt.moduleCycles) | $(N $at.moduleCycles) | $(& $delta $bt.moduleCycles $at.moduleCycles) |"
-    & $add "| Class dependency cycles | $(N $bt.classCycles) | $(N $at.classCycles) | $(& $delta $bt.classCycles $at.classCycles) |"
-
-    $bE = @($B.graph.entries); $aE = @($A.graph.entries)
-    if ($bE.Count -gt 0 -and $aE.Count -gt 0) {
-        $bCc = Get-Stats ($bE | ForEach-Object { $_.totalCc }); $aCc = Get-Stats ($aE | ForEach-Object { $_.totalCc })
-        $bCls = Get-Stats ($bE | ForEach-Object { $_.classes }); $aCls = Get-Stats ($aE | ForEach-Object { $_.classes })
-        $bDep = Get-Stats ($bE | ForEach-Object { $_.depth }); $aDep = Get-Stats ($aE | ForEach-Object { $_.depth })
-        & $add "| Entry point total CC (median) | $(N $bCc.median) | $(N $aCc.median) | $(& $delta $bCc.median $aCc.median) |"
-        & $add "| Entry point classes touched (median) | $(N $bCls.median) | $(N $aCls.median) | $(& $delta $bCls.median $aCls.median) |"
-        & $add "| Entry point call depth (median) | $(N $bDep.median) | $(N $aDep.median) | $(& $delta $bDep.median $aDep.median) |"
-        if ($null -ne $bE[0].opened -and $null -ne $aE[0].opened) {
-            foreach ($k in 'needed', 'opened', 'reachable') {
-                foreach ($u in 'lines', 'tokens') {
-                    $bs = Get-Stats ($bE | ForEach-Object { $_.$k.$u }); $as = Get-Stats ($aE | ForEach-Object { $_.$k.$u })
-                    & $add "| $($CostLabel[$k]) per entry point: $u (median) | $(N $bs.median) | $(N $as.median) | $(& $delta $bs.median $as.median) |"
-                }
-            }
-        }
-    }
-
-    if ($B.meta.git -and $A.meta.git -and $B.meta.git.prodProjects -and $A.meta.git.prodProjects) {
-        & $add "| Merged PRs: production projects (median) | $(N $B.meta.git.prodProjects.median) | $(N $A.meta.git.prodProjects.median) | $(& $delta $B.meta.git.prodProjects.median $A.meta.git.prodProjects.median) |"
-        & $add "| Merged PRs: production files (median) | $(N $B.meta.git.prodFiles.median) | $(N $A.meta.git.prodFiles.median) | $(& $delta $B.meta.git.prodFiles.median $A.meta.git.prodFiles.median) |"
-    }
-    & $add
-
-    # Matched class metric deltas
-    $bMap = @{}; foreach ($t in @($B.graph.types)) { $bMap[$t.id] = $t }
-    $aMap = @{}; foreach ($t in @($A.graph.types)) { $aMap[$t.id] = $t }
-    $matched = @($A.graph.types | Where-Object { $bMap.ContainsKey($_.id) } | ForEach-Object {
-            $old = $bMap[$_.id]
-            [pscustomobject]@{
-                id = $_.id; name = $_.name
-                miBefore = $old.mi; miAfter = $_.mi; miDiff = $_.mi - $old.mi
-                ccBefore = $old.cc; ccAfter = $_.cc; ccDiff = $_.cc - $old.cc
-                cpBefore = $old.coupling; cpAfter = $_.coupling; cpDiff = $_.coupling - $old.coupling
-            }
-        })
-    $changed = @($matched | Where-Object { $_.miDiff -ne 0 -or $_.ccDiff -ne 0 -or $_.cpDiff -ne 0 } |
-        Sort-Object { [Math]::Abs($_.ccDiff) + [Math]::Abs($_.miDiff) + [Math]::Abs($_.cpDiff) } -Descending | Select-Object -First 15)
-
-    if ($matched.Count -eq 0) {
-        & $add "Types have different names in the two snapshots, so only summary numbers are compared."
-    } elseif ($changed.Count -gt 0) {
-        & $add "## Largest class metric changes"
-        & $add
-        & $add "| Class | MI | CC | Class Coupling |"
-        & $add "|---|---:|---:|---:|"
-        foreach ($c in $changed) {
-            & $add "| $($c.name) | $($c.miBefore) -> $($c.miAfter) ($(& $delta $c.miBefore $c.miAfter)) | $($c.ccBefore) -> $($c.ccAfter) ($(& $delta $c.ccBefore $c.ccAfter)) | $($c.cpBefore) -> $($c.cpAfter) ($(& $delta $c.cpBefore $c.cpAfter)) |"
-        }
-    }
-
-    $md = $sb.ToString()
-    if ($TargetDir) {
-        New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
-        [IO.File]::WriteAllText((Join-Path $TargetDir 'compare.md'), $md)
-        $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'src/viewer.html'))
-        $safeAfter = $afterRaw.Replace('</', '<\/')
-        $safeBefore = $beforeRaw.Replace('</', '<\/')
-        $html = $template.Replace('/*__DATA__*/null', $safeAfter).Replace('/*__COMPARE__*/null', $safeBefore)
-        $htmlPath = Join-Path $TargetDir 'index.html'
-        [IO.File]::WriteAllText($htmlPath, $html)
-        Write-Host "Wrote comparison to $TargetDir"
-        if ($OpenHtml) { Open-Viewer $htmlPath }
-    }
-    Write-Output $md
-}
-
-if ($Compare) {
-    $cmpArgs = @($Compare) + @($ArgsRest | Where-Object { $_ })
-    if ($cmpArgs.Count -ne 2) { throw 'Pass two snapshots to -Compare, e.g. -Compare before/report after/report.' }
-    Compare-Snapshots $cmpArgs[0] $cmpArgs[1] $OutDir -OpenHtml:$Open
-    return
 }
 
 if (-not $Config -and -not $Repo -and -not $Init -and $ArgsRest.Count -eq 1) {
@@ -383,7 +243,7 @@ if ($Repo) {
 }
 
 if (-not $Config) {
-    throw 'Pass -Repo <folder>, -Config <file>, -Init <folder>, or -Compare <before> <after>.'
+    throw 'Pass -Repo <folder>, -Config <file>, or -Init <folder>.'
 }
 
 $configPath = (Resolve-Path $Config).Path
