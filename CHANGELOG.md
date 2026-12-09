@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- README: a "Footprint vs. Visual Studio Code Metrics" table.
+
 ## [2.0.0] - 2026-12-06
 
 ### Removed

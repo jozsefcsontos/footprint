@@ -11,6 +11,22 @@ Use it to take a baseline before a refactoring (to a modular monolith, vertical 
 - **Single-file C# script + thin PowerShell wrapper.** The analyzer is [src/Footprint.cs](src/Footprint.cs) (a `.NET 10+` file-based app); [footprint.ps1](footprint.ps1) wraps it to write reports and git stats.
 - **Offline.** Writes a static HTML viewer (`index.html`), `report.md` and `graph.json`; nothing leaves your machine. See [Offline use](#offline-use) for the two places where NuGet is involved.
 
+## Footprint vs. Visual Studio Code Metrics
+
+Visual Studio's Code Metrics look at one class or method at a time. Footprint looks at features, and uses the same metrics engine underneath, so its class and method numbers match Visual Studio's.
+
+| Question | Visual Studio Code Metrics | Footprint |
+|---|---|---|
+| How complex is this method or class? | ✅ | ✅ (same numbers) |
+| How much code do I read to change **one feature**? | ❌ | ✅ code it runs / code you read / code it depends on, per controller action, endpoint, job or handler |
+| What is the full call path of a feature, across interfaces and dependency injection? | ❌ | ✅ call tree, also through message buses such as MediatR |
+| How many tokens does an AI agent load for this feature? | ❌ | ✅ |
+| Which modules depend on each other? Are there cycles? | ❌ | ✅ module graph, matrix, instability, cycles |
+| Which files are complex **and** change often? | ❌ | ✅ git hotspots |
+| How many files and projects does a typical PR touch? | ❌ | ✅ |
+| A report to share, or to keep from before and after a refactoring? | Excel export | ✅ HTML viewer, `report.md`, `graph.json` |
+| Runs from the command line, for example on a build server? | ✅ with the `Microsoft.CodeAnalysis.Metrics` package | ✅ with the .NET SDK and PowerShell |
+
 ## What it measures
 
 ### How much code do you have to read to change one thing?
