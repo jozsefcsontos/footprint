@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 - README: a "Footprint vs. Visual Studio Code Metrics" table.
 
+### Fixed
+
+- Viewer: no longer stops with `SecurityError` on `history.replaceState` when opened in a sandboxed preview (OneDrive, SharePoint, Teams); the tab is just not kept in the URL there.
+
 ## [2.0.0] - 2026-12-06
 
 ### Removed

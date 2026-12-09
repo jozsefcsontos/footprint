@@ -392,7 +392,7 @@
       b.tabIndex = on ? 0 : -1;
     });
     document.querySelectorAll('section[role="tabpanel"]').forEach(s => s.classList.toggle('on', s.id === 's-' + id));
-    history.replaceState(null, '', '#' + id);
+    try { history.replaceState(null, '', '#' + id); } catch { }
   }
   $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b) show(b.dataset.t); });
 
