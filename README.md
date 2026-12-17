@@ -20,6 +20,7 @@ Visual Studio's Code Metrics look at one class or method at a time. Footprint lo
 | How complex is this method or class? | ✅ | ✅ (same numbers) |
 | How much code do I read to change **one feature**? | ❌ | ✅ code it runs / code you read / code it depends on, per controller action, endpoint, job or handler |
 | What is the full call path of a feature, across interfaces and dependency injection? | ❌ | ✅ call tree, also through message buses such as MediatR |
+| Which features create, read, update or delete which entity? | ❌ | ✅ entity × feature matrix (EF Core) |
 | How many tokens does an AI agent load for this feature? | ❌ | ✅ |
 | Which modules depend on each other? Are there cycles? | ❌ | ✅ module graph, matrix, instability, cycles |
 | Which files are complex **and** change often? | ❌ | ✅ git hotspots |
@@ -75,7 +76,19 @@ Class and method numbers are exactly what Visual Studio shows. Two roll-ups are 
 
 - **Module Metrics (Robert C. Martin):** Afferent Coupling (`Ca`), Efferent Coupling (`Ce`), Instability (`I = Ce / (Ca + Ce)`), and cross-module crossings.
 - **Circular Dependency Detection:** Finds exact module cycles and class cycles (flagged in red in the SVG graph, matrix, and report).
-- **Entry Point Call Trees:** Traces controllers, Minimal API endpoints, jobs, hosted services, and message handlers with `Call Depth`, `Methods`, `Classes`, `Total CC`, `Lowest MI`, and `DbContexts`.
+- **Entry Point Call Trees:** Traces controllers, Minimal API endpoints, jobs, hosted services, and message handlers with `Call Depth`, `Methods`, `Classes`, `Total CC`, `Lowest MI`, and `DbContexts`. Calls to interfaces, abstract classes and virtual methods are followed to the classes that can be behind them, narrowed by type arguments: `OrderHandler<RefundDto>` leads to the handler of `RefundDto` only.
+
+### Data: which feature touches which entity
+
+For every entry point, Footprint lists the EF Core entities it **C**reates, **R**eads, **U**pdates and **D**eletes. An entity written by one feature belongs to it; an entity written by many ties those features together through the database, which the class dependencies do not show.
+
+- **Entities** are the classes of your code that a `DbContext` maps: `DbSet<T>`, `modelBuilder.Entity<T>()`, `IEntityTypeConfiguration<T>`, `Set<T>()`, and what is passed to `db.Add(...)` and the like.
+- **Writes** are adds, updates and removes on a `DbSet` or `DbContext`, `ExecuteUpdate` / `ExecuteDelete`, and `Entry(x).State`. A change to an entity object (`order.Status = ...`, `order.Lines.Add(...)`) counts if the entry point also calls `SaveChanges`. `AsTracking()` alone is a read.
+- **Reads** are queries, including the related entities they name (`Include`, navigation properties in `Where`).
+- It shows what the code *can* do: both branches of an `if` count. A generic method such as `AddValue<T>()` counts for every entity that fits its constraint.
+- **Not seen:** SQL text, stored procedures, database cascades, interceptors and lazy loading. Methods that run SQL text are listed, so you know where to look.
+
+In `graph.json`: `entities` (with counts) and, per entry point, `entities` (`id`, `ops` such as `"CRU"`), `saves`, `rawSql` and `openSets`.
 
 ### Git History (optional)
 
@@ -88,14 +101,14 @@ Class and method numbers are exactly what Visual Studio shows. Two roll-ups are 
 - [`layered`](examples/layered/): controllers call large `ProductManager`, `OrderManager` and `CustomerManager` classes, which call repositories and shared services.
 - [`slices`](examples/slices/): vertical slices. Each feature is one file with its endpoint, request, response and handler, and the handler gets only what that feature uses.
 
-**Which one is better? For this shop, vertical slices, clearly.** To change a typical feature you read 72% less code (138 instead of 501 lines), and each feature is wired to 77% less code. There are no dependencies between modules and no cycle, against a three-module cycle in the layered version. Complexity per feature halves.
+**Which one is better? For this shop, vertical slices, clearly.** To change a typical feature you read 67% less code (138 instead of 423 lines), and each feature is wired to 77% less code. There are no dependencies between modules and no cycle, against a three-module cycle in the layered version. Complexity per feature drops by 43%.
 
-Two numbers are slightly worse in the slices version, and both are small: the average Maintainability Index is 1 point lower, and average class coupling is higher (7.2 against 6.0), because each handler talks to the store and the domain types itself instead of going through a manager. Neither outweighs reading a quarter as much code per change. This is one small example, not proof for every codebase; that is what you run Footprint on your own code for.
+Two numbers are slightly worse in the slices version, and both are small: the average Maintainability Index is 1 point lower, and average class coupling is higher (7.2 against 6.0), because each handler talks to the store and the domain types itself instead of going through a manager. Neither outweighs reading a third as much code per change. This is one small example, not proof for every codebase; that is what you run Footprint on your own code for.
 
 | Metric | Layered | Vertical slices | Change |
 |---|---:|---:|---:|
-| **Code you read** per feature (median) | 501 lines, 5,438 tokens | 138 lines, 1,374 tokens | -72% / -75% |
-| **Code it runs** per feature (median) | 103 lines | 55 lines | -47% |
+| **Code you read** per feature (median) | 423 lines, 4,584 tokens | 138 lines, 1,374 tokens | -67% / -70% |
+| **Code it runs** per feature (median) | 79 lines | 55 lines | -30% |
 | **Code it depends on** per feature (median) | 483 lines | 109 lines | -77% |
 | Projects / Files | 3 / 44 | 1 / 26 | -41% files |
 | Source / Executable lines | 951 / 358 | 774 / 307 | -19% / -14% |
@@ -104,8 +117,8 @@ Two numbers are slightly worse in the slices version, and both are small: the av
 | Max Class Coupling | 34 (1 Red) | 29 (0 Red) | -15% |
 | Cross-module dependencies | 6 | 0 | -100% |
 | Module dependency cycles | 1 (`Catalog ↔ Customers ↔ Ordering`) | 0 | -100% |
-| Entry point total CC (median) | 23 | 12 | -48% |
-| Entry point classes touched (median) | 10 | 5 | -50% |
+| Entry point total CC (median) | 21 | 12 | -43% |
+| Entry point classes touched (median) | 9 | 5 | -44% |
 
 See [`examples/layered/report/report.md`](examples/layered/report/report.md) and [`examples/slices/report/report.md`](examples/slices/report/report.md), or open their `index.html` viewers.
 
@@ -148,12 +161,13 @@ Each run writes a snapshot folder `<date>-<commit>/` next to the config file con
 
 ## The viewer
 
-`index.html` opens on **Summary** and includes up to six tabs:
+`index.html` opens on **Summary** and includes up to seven tabs:
 
 - **Summary:** One plain sentence on how much code a typical change means (code you read / code it runs / code it depends on), 5 KPI health cards (Green / Yellow / Red), a warning when the code did not compile, Visual Studio Assemblies table, Top 10 lowest MI methods, highest CC methods, highest coupling classes, dependency cycles, and git refactoring hotspots.
 - **Code Metrics:** Expandable `Module → Class → Method` tree (plus flat `Classes` and `Methods` views), search (`/`), and health filter (`Red`, `Yellow`, `Green`).
 - **Dependencies:** Layered module graph (read top to bottom; dependencies that point up close a cycle; click a module to focus on its arrows), Robert C. Martin module table (`Ca`, `Ce`, `Instability`), clickable module matrix, and class dependency inspector.
 - **Entry Points:** Sortable list with code it runs / code you read / code it depends on (lines and tokens), and per entry point a bar of the code you read with the part that runs filled in, the share of the model's context window, the data types and files it needs, and the semantic call tree with per-method `CC` and `MI`.
+- **Data:** Entity × feature matrix (create / read / update / delete), with filters and the entry points behind each cell.
 - **Git History:** Refactoring hotspots (Churn × Complexity) and merged PR spread.
 - **Guide:** What every number means, with worked examples and what good and bad look like. "What is this?" links throughout the viewer open the right section.
 
@@ -191,7 +205,7 @@ Code that does not compile is still analysed, but anything that did not resolve 
 pwsh ./tests/run.ps1
 ```
 
-Runs Footprint on [`tests/shop`](tests/shop) (with a generated git history) and both `examples/`, checking the context cost per entry point (exact files, lines and tokens), Visual Studio Code Metrics, dependencies, cycles, call trees, compile-error reporting, git churn, token models, and `-Repo`. The fixture uses the real `Microsoft.EntityFrameworkCore` 9.0.20 package and is restored offline from your NuGet cache; on a machine that does not have it cached yet, run `pwsh ./tests/run.ps1 -Restore` once.
+Runs Footprint on [`tests/shop`](tests/shop) (with a generated git history) and both `examples/`, checking the context cost per entry point (exact files, lines and tokens), Visual Studio Code Metrics, dependencies, cycles, call trees, compile-error reporting, git churn, token models, and `-Repo`. [`tests/desk`](tests/desk) covers abstract handlers, generic repositories and the entity matrix. The fixtures use the real `Microsoft.EntityFrameworkCore` 9.0.20 package and are restored offline from your NuGet cache; on a machine that does not have it cached yet, run `pwsh ./tests/run.ps1 -Restore` once.
 
 ## License
 

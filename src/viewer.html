@@ -196,6 +196,19 @@
   .matrix-detail h3 { font: 600 15px/1.3 var(--display); margin: 0 0 8px; }
   .matrix-detail ul { margin: 6px 0 0; padding-left: 18px; }
 
+  /* entity x feature matrix */
+  .crud { max-height: 70vh; overflow: auto; }
+  .crud table { border-collapse: separate; border-spacing: 0; width: auto; }
+  .crud th, .crud td { padding: 4px 7px; border: 0; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); text-align: center; font-size: 12px; white-space: nowrap; }
+  .crud thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); vertical-align: bottom; }
+  .crud thead th.col span { writing-mode: vertical-rl; transform: rotate(180deg); font-weight: 500; }
+  .crud th.rowh { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: left; font-weight: 500; }
+  .crud thead th.rowh { z-index: 3; background: var(--surface-2); }
+  .crud td.r { color: var(--ink-2); }
+  .crud td.w { background: color-mix(in srgb, var(--bar) 28%, var(--surface)); color: var(--ink); font-weight: 650; }
+  .crud td[data-c] { cursor: pointer; }
+  .crud td[data-c]:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+
   /* context cost: Needed / Opened / Reachable on one shared scale */
   .cost { background: var(--surface); border: 1px solid var(--rule); border-radius: 7px; padding: 14px 18px; margin: 0 0 22px; }
   .cost.clickable { cursor: pointer; }
@@ -268,6 +281,7 @@
   <section role="tabpanel" id="s-metrics"></section>
   <section role="tabpanel" id="s-deps"></section>
   <section role="tabpanel" id="s-entries"></section>
+  <section role="tabpanel" id="s-data"></section>
   <section role="tabpanel" id="s-git"></section>
   <section role="tabpanel" id="s-guide"></section>
 </main>
@@ -379,6 +393,7 @@
   function buildTabs() {
     tabs = [['summary', 'Summary'], ['metrics', 'Code Metrics'], ['deps', 'Dependencies']];
     if ((G.entries || []).length > 0) tabs.push(['entries', 'Entry Points']);
+    if ((G.entities || []).length > 0 && (G.entries || []).length > 0) tabs.push(['data', 'Data']);
     if (M.git) tabs.push(['git', 'Git History']);
     tabs.push(['guide', 'Guide']);
     $('#nav').innerHTML = tabs.map(([id, l]) => `<button role="tab" id="tab-${id}" aria-controls="s-${id}" data-t="${id}">${l}</button>`).join('');
@@ -399,7 +414,7 @@
 
   document.addEventListener('keydown', e => {
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
-      const box = activeTab === 'metrics' ? $('#mf') : activeTab === 'deps' ? $('#df') : activeTab === 'entries' ? $('#ef') : null;
+      const box = activeTab === 'metrics' ? $('#mf') : activeTab === 'deps' ? $('#df') : activeTab === 'entries' ? $('#ef') : activeTab === 'data' ? $('#xf') : null;
       if (box) { e.preventDefault(); box.focus(); box.select(); }
     }
   });
@@ -1151,6 +1166,8 @@
           <dt>Lines on path</dt><dd>${fmt(e.sourceLines)} source · ${fmt(e.executableLines)} executable</dd>
           <dt>Modules</dt><dd>${e.modules.map(m => modTag(m)).join(' ')}</dd>
           <dt>DbContexts</dt><dd>${(e.dbContexts || []).map(esc).join(', ') || '<span class="sub">none</span>'}</dd>
+          ${e.entities ? `<dt>Entities written</dt><dd>${e.entities.filter(x => x.ops !== 'R').map(x => `<span class="code">${esc(short(x.id))}</span> <span class="sub">${esc(x.ops)}</span>`).join(', ') || '<span class="sub">none</span>'}</dd>
+          <dt>Entities only read</dt><dd>${e.entities.filter(x => x.ops === 'R').map(x => `<span class="code">${esc(short(x.id))}</span>`).join(', ') || '<span class="sub">none</span>'}</dd>` : ''}
         </dl>
         <h4>Call Tree</h4>
         <div class="tree"><ul>${(e.roots || []).map(r => node(r, new Set())).join('')}</ul></div>
@@ -1190,6 +1207,57 @@
     ['#ef', '#ek', '#em'].forEach(s => $(s).addEventListener('input', apply));
     $('#ef').addEventListener('keydown', e => { if (e.key === 'Escape') { $('#ef').value = ''; apply(); } });
     apply();
+  })();
+
+  // ========== DATA TAB (entity x feature) ==========
+  if ((G.entities || []).length > 0 && (G.entries || []).length > 0) (function () {
+    const el = $('#s-data');
+    const group = e => e.id.split('.')[0];
+    const cell = {};   // entity id -> entry class -> [{ entry, ops }]
+    G.entries.forEach(e => (e.entities || []).forEach(x => {
+      const row = cell[x.id] = cell[x.id] || {};
+      (row[group(e)] = row[group(e)] || []).push({ entry: e, ops: x.ops });
+    }));
+    const opsOf = list => [...'CRUD'].filter(o => list.some(x => x.ops.includes(o))).join('');
+    const contexts = [...new Set(G.entities.flatMap(x => x.dbContexts))].sort();
+    const raw = [...new Set(G.entries.flatMap(e => e.rawSql || []))].sort(), openSets = [...new Set(G.entries.flatMap(e => e.openSets || []))].sort();
+    const gaps = (title, list) => list.length ? `<details style="margin-top:10px"><summary class="sub" style="cursor:pointer">${title} (${list.length})</summary><div class="code" style="margin-top:6px">${list.map(esc).join('<br>')}</div></details>` : '';
+    el.innerHTML = `<p class="hint">Which feature <b>C</b>reates, <b>R</b>eads, <b>U</b>pdates and <b>D</b>eletes which EF Core entity. Columns are controllers, jobs and other entry classes; coloured cells write. Select a cell or an entity for the entry points behind it. ${helpLink('data')}</p>
+      <div class="tools"><input id="xf" type="search" placeholder="Filter entities" size="28">
+        <select id="xc"><option value="">All DbContexts</option>${contexts.map(c => `<option>${esc(c)}</option>`).join('')}</select>
+        <label><input type="checkbox" id="xw"> Only writes</label>
+        <span class="sub" id="xn"></span></div>
+      <div class="frame crud" id="xt"></div><div id="xd"></div>
+      ${gaps('Methods that run SQL text: the matrix can miss what they touch', raw)}
+      ${gaps('Generic methods whose entity type is unknown', openSets)}`;
+
+    function detail(x, col) {
+      const list = Object.entries(cell[x.id] || {}).filter(([g]) => !col || g === col).flatMap(([, l]) => l)
+        .sort((a, b) => (a.ops === 'R') - (b.ops === 'R') || a.entry.id.localeCompare(b.entry.id));
+      $('#xd').innerHTML = `<div class="matrix-detail"><h3>${esc(x.name)}${col ? ` in ${esc(col)}` : ''}</h3>
+        <div class="sub"><span class="code">${esc(x.id)}</span> · ${esc(x.dbContexts.join(', '))} · ${modTag(x.module)}</div>
+        ${list.length ? `<ul>${list.map(u => `<li><span class="code">${esc(u.entry.id)}</span> <b>${esc(u.ops)}</b></li>`).join('')}</ul>` : '<p class="sub">No entry point uses it.</p>'}</div>`;
+    }
+    function render() {
+      const q = $('#xf').value.toLowerCase(), c = $('#xc').value, w = $('#xw').checked;
+      const rows = G.entities.filter(x => (!q || x.id.toLowerCase().includes(q)) && (!c || x.dbContexts.includes(c)) && (!w || x.writers > 0));
+      const shown = l => l && (!w || opsOf(l) !== 'R');
+      const cols = [...new Set(rows.flatMap(x => Object.keys(cell[x.id] || {}).filter(g => shown(cell[x.id][g]))))].sort();
+      $('#xn').textContent = `${rows.length} of ${plural(G.entities.length, 'entity')}`;
+      $('#xt').innerHTML = `<table><thead><tr><th class="rowh">Entity</th><th>Writers</th>${cols.map(g => `<th class="col"><span>${esc(g)}</span></th>`).join('')}</tr></thead><tbody>${rows.map(x =>
+        `<tr><th class="rowh"><button class="link-btn code" data-x="${esc(x.id)}">${esc(x.name)}</button></th><td>${x.writers || ''}</td>${cols.map(g => {
+          const l = (cell[x.id] || {})[g];
+          if (!shown(l)) return '<td></td>';
+          const ops = opsOf(l);
+          return `<td class="${ops === 'R' ? 'r' : 'w'}" data-x="${esc(x.id)}" data-c="${esc(g)}">${ops}</td>`;
+        }).join('')}</tr>`).join('')}</tbody></table>`;
+    }
+    $('#xt').addEventListener('click', ev => {
+      const b = ev.target.closest('[data-x]');
+      if (b) detail(G.entities.find(x => x.id === b.dataset.x), b.dataset.c);
+    });
+    ['#xf', '#xc', '#xw'].forEach(s => $(s).addEventListener('input', render));
+    render();
   })();
 
   // ========== GIT HISTORY TAB ==========
@@ -1242,7 +1310,7 @@
     const here = cost ? `<p class="verdict"><b>In ${esc(M.name)}:</b> to change a typical feature you read ${plural(cost.opened.lines, 'line')} for the ${plural(cost.needed.lines, 'line')} that run:
       about ${(cost.opened.lines / Math.max(1, cost.needed.lines)).toFixed(1)} lines read per line that matters.
       Each feature is wired to ${plural(cost.reachable.lines, 'line')}, ${Math.round(100 * cost.reachable.lines / Math.max(1, t.lines))}% of the ${plural(t.lines, 'line')} in the codebase.</p>` : '';
-    const toc = [['cost', 'What it takes to change one thing'], ['tokens', 'Tokens'], ['entries', 'Entry points'], ['metrics', 'Code metrics'],
+    const toc = [['cost', 'What it takes to change one thing'], ['tokens', 'Tokens'], ['entries', 'Entry points'], ['data', 'Data'], ['metrics', 'Code metrics'],
       ['deps', 'Dependency graph'], ['modules', 'Module metrics'], ['git', 'Git history'], ['approx', 'Accuracy']];
     $('#s-guide').innerHTML = `<div class="guide">
       <div class="guide-toc">${toc.map(([id, l]) => `<button class="help" data-guide="${id}">${l}</button>`).join('')}</div>
@@ -1285,9 +1353,19 @@
       </section>
 
       <section id="guide-entries"><h2>Entry points</h2>
-        <p>An entry point is where a request or a job enters the code: a controller action, a Minimal API endpoint class, a job, a hosted service, a message handler. The config file says which classes count. Footprint follows each one's calls exactly (Roslyn resolves overloads, <code>var</code>, extension methods and interfaces) and shows the call tree.</p>
+        <p>An entry point is where a request or a job enters the code: a controller action, a Minimal API endpoint class, a job, a hosted service, a message handler. The config file says which classes count. Footprint follows each one's calls exactly (Roslyn resolves overloads, <code>var</code>, extension methods, interfaces and overridden methods) and shows the call tree. A call to an abstract class goes to the classes that can be behind it: <code>OrderHandler&lt;RefundDto&gt;</code> leads to the handler of <code>RefundDto</code>, not to every handler.</p>
         <ul><li><b>Depth</b>: the longest chain of calls. <b>Methods</b> / <b>Classes</b>: how many are on the path. <b>Modules</b>: how many modules the path crosses.</li>
           <li><b>Total CC</b>: the Cyclomatic Complexity of every method on the path added up: how many decisions the feature contains.</li></ul>
+      </section>
+
+      <section id="guide-data"><h2>Data</h2>
+        <p>An entity is a class an EF Core <code>DbContext</code> maps. The matrix shows what each feature does to it: <b>C</b>reate, <b>R</b>ead, <b>U</b>pdate, <b>D</b>elete. An entity written by one feature belongs to it. An entity written by many is where features are tied together through the database, even if their classes are not.</p>
+        <ul>
+          <li><b>Writes</b> are adds, updates and removes on a <code>DbSet</code> or <code>DbContext</code>, <code>ExecuteUpdate</code> / <code>ExecuteDelete</code>, and <code>Entry(x).State</code>. A change to an entity object (<code>order.Status = …</code>) counts if the entry point also calls <code>SaveChanges</code>. <code>AsTracking()</code> alone is a read.</li>
+          <li><b>Reads</b> are queries, including the related entities they name (<code>Include</code>, <code>Where(o =&gt; o.Customer.Name …)</code>).</li>
+          <li>It shows what the code <i>can</i> do, not what one request does: both branches of an <code>if</code> count.</li>
+          <li><b>Not seen</b>: SQL text, stored procedures, database cascades, interceptors and lazy loading. Methods that run SQL text are listed below the matrix.</li>
+        </ul>
       </section>
 
       <section id="guide-metrics"><h2>Code metrics</h2>

@@ -50,7 +50,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # shown in the viewer and report.md, and written to graph.json; keep it in step with CHANGELOG.md
-$FootprintVersion = '2.0.0'
+$FootprintVersion = '2.1.0'
 $FootprintUrl = 'https://github.com/jozsefcsontos/footprint'
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -677,6 +677,36 @@ if ($entries.Count -gt 0) {
         Add "| ``$($e.id)`` | $($e.kind) | $(ModName $e.module) | $($e.depth) | $($e.methods) | $($e.classes) | $($e.modules.Count) | $($e.totalCc) | $($e.minMi) | $($e.executableLines) |"
     }
     Add
+}
+
+function Get-CodeList($items) { @($items | ForEach-Object { '`' + ($_ -replace '`\d+', '') + '`' }) -join ', ' }
+$entities = @($graph.entities)
+if ($entities.Count -gt 0 -and $entries.Count -gt 0) {
+    $usedBy = @{}
+    foreach ($e in $entries) {
+        foreach ($x in @($e.entities)) {
+            if (-not $usedBy.ContainsKey($x.id)) { $usedBy[$x.id] = [Collections.Generic.List[object]]::new() }
+            $usedBy[$x.id].Add([pscustomobject]@{ entry = $e.id; ops = $x.ops })
+        }
+    }
+    Add '## Entities (EF Core)'
+    Add
+    Add 'How many entry points create, read, update and delete each entity, and which ones write it. The full entity × entry point matrix is in the viewer (Data tab) and in `graph.json` (`entries[].entities`).'
+    Add
+    Add '| Entity | Module | DbContext | Create | Read | Update | Delete | Written by |'
+    Add '|---|---|---|---:|---:|---:|---:|---|'
+    foreach ($x in ($entities | Where-Object { $usedBy.ContainsKey($_.id) } | Sort-Object { -$_.writers }, { -$_.reads }, id)) {
+        $writers = @($usedBy[$x.id] | Where-Object ops -ne 'R' | ForEach-Object { "``$($_.entry)`` ($($_.ops))" })
+        $by = if ($writers.Count -eq 0) { 'only read' } else { (@($writers | Select-Object -First 8) -join ', ') + $(if ($writers.Count -gt 8) { " and $($writers.Count - 8) more" }) }
+        Add "| ``$($x.name)`` | $(ModName $x.module) | $($x.dbContexts -join ', ') | $($x.creates) | $($x.reads) | $($x.updates) | $($x.deletes) | $by |"
+    }
+    Add
+    $unused = @($entities | Where-Object { -not $usedBy.ContainsKey($_.id) })
+    if ($unused.Count -gt 0) { Add "Not used by any entry point: $(Get-CodeList $unused.name)."; Add }
+    $rawSql = @($entries | ForEach-Object { $_.rawSql } | Where-Object { $_ } | Sort-Object -Unique)
+    if ($rawSql.Count -gt 0) { Add "These methods run SQL text, which Footprint does not read, so the table can miss what they touch: $(Get-CodeList $rawSql)."; Add }
+    $openSets = @($entries | ForEach-Object { $_.openSets } | Where-Object { $_ } | Sort-Object -Unique)
+    if ($openSets.Count -gt 0) { Add "These generic methods work on an entity type Footprint could not determine: $(Get-CodeList $openSets)."; Add }
 }
 
 if ($gitStats) {

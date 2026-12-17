@@ -4,12 +4,22 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-17
+
+The numbers per entry point change with this version. They go **up** where a feature runs through an abstract class or a virtual method, because 2.0.0 stopped there, and **down** where it calls a generic interface such as `IRepository<T>`, because 2.0.0 followed every implementation. Do not compare them with a 2.0.0 snapshot: run 2.1.0 on both revisions.
+
 ### Added
 
+- **Entity × feature matrix** for EF Core: which entry point creates, reads, updates and deletes which entity. New **Data** tab in the viewer, "Entities (EF Core)" in `report.md`, and `entities`, `totals.entities` and per entry point `entities`, `saves`, `rawSql` and `openSets` in `graph.json`.
+- Regenerated the example reports. In `examples/layered` the typical feature now reads 423 lines instead of 501, and the comparison in the README follows.
+- `tests/desk`: a fixture with abstract generic handlers, a generic repository and EF Core reads and writes.
 - README: a "Footprint vs. Visual Studio Code Metrics" table.
 
 ### Fixed
 
+- **Call trees no longer stop at abstract and virtual methods**: calls are followed to the overrides of the classes that can be behind them, including calls a base class makes to its own abstract methods.
+- Type arguments narrow the target: `OrderHandler<RefundDto>` leads to the handler of `RefundDto`, and `IRepository<Order>` to the repository of `Order`, instead of to every implementation.
+- An injected abstract class is expanded to the classes derived from it in the dependency graph and in *code it depends on*, like an interface.
 - Viewer: no longer stops with `SecurityError` on `history.replaceState` when opened in a sandboxed preview (OneDrive, SharePoint, Teams); the tab is just not kept in the URL there.
 
 ## [2.0.0] - 2026-12-06
@@ -165,7 +175,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Output per snapshot: `graph.json`, `report.md`, and `index.html`, a local viewer with no server and light and dark modes.
 - `-Init`: writes a starter config. It classifies projects, maps one module per project, detects entry points and the git merge convention, and writes notes.
 
-[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/jozsefcsontos/footprint/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/jozsefcsontos/footprint/compare/v1.1.1...v2.0.0
 [1.1.1]: https://github.com/jozsefcsontos/footprint/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/jozsefcsontos/footprint/compare/v1.0.0...v1.1.0

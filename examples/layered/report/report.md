@@ -1,6 +1,6 @@
 # Footprint: Shop, layered
 
-Commit `4d11cdb` (2026-12-05), generated 2026-12-06 22:29 by [Footprint 2.0.0](https://github.com/jozsefcsontos/footprint) from `layered.json`.
+Commit `fe7a409` (2026-12-09), generated 2026-12-17 15:58 by [Footprint 2.1.0](https://github.com/jozsefcsontos/footprint) from `layered.json`.
 Code metrics: Roslyn `CodeAnalysisMetricData` (Visual Studio formulas). Tokens: estimated for Claude Opus 5.5 at 3.1 characters per token.
 
 ## Summary
@@ -20,7 +20,7 @@ Code metrics: Roslyn `CodeAnalysisMetricData` (Visual Studio formulas). Tokens: 
 
 ## How much code do you have to read to change one thing?
 
-To change a typical feature you read **501 lines in 20 files**. Only **103 lines** of that actually run for the feature. Through its dependencies it is wired to **483 lines** that a change could affect. Smaller is better.
+To change a typical feature you read **423 lines in 17 files**. Only **79 lines** of that actually run for the feature. Through its dependencies it is wired to **483 lines** that a change could affect. Smaller is better.
 
 - **Code it runs**: the methods the feature executes (following calls through interfaces) plus the data types they use.
 - **Code you read**: the whole files those methods and types live in: what you open to follow the feature.
@@ -30,12 +30,12 @@ To change a typical feature you read **501 lines in 20 files**. Only **103 lines
 
 | Measure | Typical (median) | Worst 10% (p90) | Largest |
 |---|---:|---:|---:|
-| Code it runs | 103 lines, 1,393 tokens | 118 lines, 1,774 tokens | 183 lines, 2,679 tokens |
-| Code you read | 501 lines, 5,438 tokens | 575 lines, 6,396 tokens | 690 lines, 7,441 tokens |
+| Code it runs | 79 lines, 1,157 tokens | 113 lines, 1,609 tokens | 170 lines, 2,540 tokens |
+| Code you read | 423 lines, 4,584 tokens | 575 lines, 6,396 tokens | 690 lines, 7,441 tokens |
 | Code it depends on | 483 lines, 4,996 tokens | 628 lines, 6,589 tokens | 628 lines, 6,589 tokens |
-| Files you read | 20 | 23 | 29 |
+| Files you read | 17 | 23 | 29 |
 | Call depth | 4 | 6 | 6 |
-| Modules on the call path | 4 | 4 | 4 |
+| Modules on the call path | 3 | 4 | 4 |
 
 For an AI coding agent: the largest amount of code you read is 0.7% of the 1,000,000-token context window of Claude Opus 5.5.
 
@@ -43,19 +43,19 @@ For an AI coding agent: the largest amount of code you read is 0.7% of the 1,000
 
 | Entry point | Module | Code it runs | Code you read | Code it depends on | Files you read | Depth | Classes | Modules |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| `OrdersController.Place` | Ordering | 183 lines / 2,679 tk | 690 / 7,441 tk | 628 / 6,589 tk | 29 | 5 | 15 | 4 |
-| `OrdersController.Cancel` | Ordering | 114 lines / 1,598 tk | 575 / 6,396 tk | 628 / 6,589 tk | 21 | 6 | 11 | 4 |
-| `ProductsController.ChangePrice` | Catalog | 113 lines / 1,664 tk | 553 / 6,030 tk | 483 / 4,996 tk | 23 | 4 | 12 | 4 |
-| `AbandonedOrdersJob` | Ordering | 103 lines / 1,453 tk | 541 / 5,934 tk | 594 / 6,275 tk | 20 | 6 | 10 | 4 |
-| `OrdersController.Ship` | Ordering | 92 lines / 1,323 tk | 525 / 5,883 tk | 628 / 6,589 tk | 19 | 4 | 10 | 4 |
-| `CustomersController.Register` | Customers | 118 lines / 1,748 tk | 514 / 5,511 tk | 383 / 3,949 tk | 22 | 4 | 12 | 4 |
-| `CustomersController.ChangeAddress` | Customers | 112 lines / 1,774 tk | 501 / 5,438 tk | 383 / 3,949 tk | 21 | 4 | 11 | 4 |
-| `OrdersController.Get` | Ordering | 77 lines / 1,091 tk | 443 / 5,136 tk | 628 / 6,589 tk | 15 | 4 | 8 | 4 |
-| `ProductsController.Create` | Catalog | 107 lines / 1,393 tk | 482 / 5,037 tk | 483 / 4,996 tk | 20 | 4 | 11 | 4 |
-| `OrdersController.ForCustomer` | Ordering | 66 lines / 865 tk | 419 / 4,671 tk | 628 / 6,589 tk | 14 | 3 | 7 | 4 |
-| `ProductsController.Get` | Catalog | 63 lines / 821 tk | 397 / 4,340 tk | 483 / 4,996 tk | 14 | 4 | 8 | 4 |
-| `ProductsController.Discontinue` | Catalog | 91 lines / 1,177 tk | 406 / 4,111 tk | 483 / 4,996 tk | 15 | 4 | 8 | 4 |
-| `CustomersController.Get` | Customers | 74 lines / 1,034 tk | 383 / 4,109 tk | 383 / 3,949 tk | 15 | 4 | 8 | 4 |
+| `OrdersController.Place` | Ordering | 170 lines / 2,540 tk | 690 / 7,441 tk | 628 / 6,589 tk | 29 | 5 | 15 | 4 |
+| `OrdersController.Cancel` | Ordering | 113 lines / 1,575 tk | 575 / 6,396 tk | 628 / 6,589 tk | 21 | 6 | 11 | 4 |
+| `ProductsController.ChangePrice` | Catalog | 110 lines / 1,600 tk | 553 / 6,030 tk | 483 / 4,996 tk | 23 | 4 | 12 | 4 |
+| `AbandonedOrdersJob` | Ordering | 101 lines / 1,410 tk | 541 / 5,934 tk | 594 / 6,275 tk | 20 | 6 | 10 | 4 |
+| `OrdersController.Ship` | Ordering | 79 lines / 1,157 tk | 474 / 5,393 tk | 628 / 6,589 tk | 17 | 4 | 9 | 3 |
+| `CustomersController.ChangeAddress` | Customers | 99 lines / 1,609 tk | 450 / 4,947 tk | 383 / 3,949 tk | 19 | 4 | 10 | 3 |
+| `CustomersController.Register` | Customers | 98 lines / 1,575 tk | 423 / 4,584 tk | 383 / 3,949 tk | 19 | 4 | 10 | 2 |
+| `OrdersController.Get` | Ordering | 57 lines / 863 tk | 361 / 4,373 tk | 628 / 6,589 tk | 12 | 4 | 6 | 2 |
+| `OrdersController.ForCustomer` | Ordering | 54 lines / 722 tk | 368 / 4,180 tk | 628 / 6,589 tk | 12 | 3 | 6 | 3 |
+| `ProductsController.Create` | Catalog | 72 lines / 1,024 tk | 368 / 3,901 tk | 483 / 4,996 tk | 16 | 4 | 9 | 2 |
+| `ProductsController.Discontinue` | Catalog | 79 lines / 1,008 tk | 362 / 3,719 tk | 483 / 4,996 tk | 13 | 4 | 7 | 3 |
+| `CustomersController.Get` | Customers | 62 lines / 891 tk | 332 / 3,618 tk | 383 / 3,949 tk | 13 | 4 | 7 | 3 |
+| `ProductsController.Get` | Catalog | 36 lines / 482 tk | 283 / 3,204 tk | 483 / 4,996 tk | 10 | 4 | 6 | 2 |
 | `ProductsController.List` | Catalog | 52 lines / 660 tk | 253 / 2,761 tk | 483 / 4,996 tk | 9 | 3 | 4 | 2 |
 
 ### Classes reached by the most entry points
@@ -190,18 +190,18 @@ Rows depend on columns; each cell counts class-to-class dependencies. Columns ma
 
 | Entry point | Kind | Module | Depth | Methods | Classes | Modules | Total CC | Lowest MI | Exec Lines |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| `OrdersController.Place` | controller | Ordering | 5 | 28 | 15 | 4 | 46 | 50 | 75 |
-| `CustomersController.Register` | controller | Customers | 4 | 16 | 12 | 4 | 31 | 57 | 40 |
-| `CustomersController.ChangeAddress` | controller | Customers | 4 | 20 | 11 | 4 | 30 | 59 | 42 |
-| `ProductsController.ChangePrice` | controller | Catalog | 4 | 20 | 12 | 4 | 27 | 55 | 41 |
-| `OrdersController.Cancel` | controller | Ordering | 6 | 19 | 11 | 4 | 26 | 63 | 40 |
-| `AbandonedOrdersJob` | job | Ordering | 6 | 16 | 10 | 4 | 24 | 63 | 35 |
-| `ProductsController.Create` | controller | Catalog | 4 | 13 | 11 | 4 | 23 | 58 | 32 |
-| `OrdersController.Ship` | controller | Ordering | 4 | 16 | 10 | 4 | 21 | 60 | 32 |
-| `ProductsController.Discontinue` | controller | Catalog | 4 | 14 | 8 | 4 | 19 | 65 | 29 |
-| `CustomersController.Get` | controller | Customers | 4 | 10 | 8 | 4 | 12 | 74 | 20 |
-| `OrdersController.Get` | controller | Ordering | 4 | 9 | 8 | 4 | 11 | 76 | 14 |
-| `ProductsController.Get` | controller | Catalog | 4 | 9 | 8 | 4 | 10 | 76 | 13 |
-| `OrdersController.ForCustomer` | controller | Ordering | 3 | 8 | 7 | 4 | 9 | 76 | 15 |
+| `OrdersController.Place` | controller | Ordering | 5 | 23 | 15 | 4 | 41 | 50 | 68 |
+| `CustomersController.Register` | controller | Customers | 4 | 14 | 10 | 2 | 29 | 57 | 36 |
+| `CustomersController.ChangeAddress` | controller | Customers | 4 | 17 | 10 | 3 | 27 | 59 | 39 |
+| `OrdersController.Cancel` | controller | Ordering | 6 | 18 | 11 | 4 | 25 | 63 | 39 |
+| `ProductsController.ChangePrice` | controller | Catalog | 4 | 17 | 12 | 4 | 24 | 55 | 38 |
+| `AbandonedOrdersJob` | job | Ordering | 6 | 14 | 10 | 4 | 22 | 63 | 33 |
+| `ProductsController.Create` | controller | Catalog | 4 | 11 | 9 | 2 | 21 | 58 | 28 |
+| `OrdersController.Ship` | controller | Ordering | 4 | 13 | 9 | 3 | 18 | 60 | 29 |
+| `ProductsController.Discontinue` | controller | Catalog | 4 | 10 | 7 | 3 | 15 | 65 | 25 |
+| `CustomersController.Get` | controller | Customers | 4 | 8 | 7 | 3 | 10 | 74 | 18 |
+| `OrdersController.Get` | controller | Ordering | 4 | 7 | 6 | 2 | 9 | 76 | 12 |
+| `ProductsController.Get` | controller | Catalog | 4 | 7 | 6 | 2 | 8 | 76 | 11 |
+| `OrdersController.ForCustomer` | controller | Ordering | 3 | 6 | 6 | 3 | 7 | 76 | 13 |
 | `ProductsController.List` | controller | Catalog | 3 | 4 | 4 | 2 | 6 | 71 | 12 |
 

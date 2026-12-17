@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
-    Runs footprint.ps1 (2.0.0) on tests/shop and examples/ and verifies the context cost per entry point
+    Runs footprint.ps1 (2.1.0) on tests/shop, tests/desk and examples/ and verifies the context cost per entry point
     (Needed / Opened / Reachable, lines and tokens), Visual Studio Code Metrics, semantic dependencies, cycle
     detection, call trees, compile-error reporting, git churn/PR spread, -Repo and -ListModels.
 
@@ -93,7 +93,7 @@ try {
         Check "$f written" (Test-Path (Join-Path $out $f)) $true
     }
     $version = [regex]::Match((Get-Content (Join-Path $repo 'footprint.ps1') -Raw), "\`$FootprintVersion = '([^']+)'").Groups[1].Value
-    Check 'version is 2.0.0' $version '2.0.0'
+    Check 'version is 2.1.0' $version '2.1.0'
     Check 'version in graph.json' $meta.version $version
     Check 'version in report.md' ($md.Contains("by [Footprint $version](https://github.com/jozsefcsontos/footprint)")) $true
     Check 'report.md has the context cost section in plain words' ($md.Contains('## How much code do you have to read to change one thing?') -and $md.Contains('| Code it runs |') -and $md.Contains('| Code it depends on |') -and -not ($md -match 'Needed|Reachable')) $true
@@ -211,6 +211,8 @@ try {
         'Shop.Catalog.ProductService::Find|Shop.Shared.StringExtensions::Slug',
         'Shop.Ordering.OrderService::Log|Shop.Shared.ConsoleLogSink::Write')
 
+    Check 'Post: entities' @($e.entities | ForEach-Object { "$($_.id) $($_.ops)" }) 'Shop.Ordering.Order C'
+
     # Context cost of Post: Needed < Opened; Opened = files of the call path, interfaces crossed and data types used;
     # Reachable = files of everything wired in from OrdersController through dependencies.
     $S = 'src/Shop.Shared/'; $D = 'src/Shop.Data/'; $Ca = 'src/Shop.Catalog/'; $O = 'src/Shop.Ordering/'; $Ap = 'src/Shop.Api/'
@@ -306,6 +308,56 @@ try {
     Check 'OrderService.cs churn commits >= 2 (initial + feature1)' ($osHot.commits -ge 2) $true
     Check 'OrderService.cs hotspot score > 0' ($osHot.score -gt 0) $true
 
+    # --- tests/desk: abstract handlers, generic repositories, entity x feature matrix ---
+    Copy-Item (Join-Path $PSScriptRoot 'desk') (Join-Path $work 'desk') -Recurse
+    Get-ChildItem (Join-Path $work 'desk') -Recurse -Directory | Where-Object { $_.Name -in 'bin', 'obj' } | Remove-Item -Recurse -Force
+    Copy-Item (Join-Path $PSScriptRoot 'desk.json') (Join-Path $work 'desk.json')
+    $deskOut = Join-Path $work 'desk-out'
+    $log = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $work 'desk.json') -OutDir $deskOut @restoreArg 2>&1
+    if ($LASTEXITCODE) { throw "footprint.ps1 failed on tests/desk:`n$($log -join "`n")" }
+    $desk = (Get-Content (Join-Path $deskOut 'graph.json') -Raw | ConvertFrom-Json -Depth 64).graph
+    Check 'desk: compiles' $desk.totals.compileErrors 0
+    $de = @{}
+    foreach ($e in $desk.entries) { $de[$e.id] = $e }
+    $ops = { param($id) @($de[$id].entities | ForEach-Object { "$($_.id.Split('.')[-1]):$($_.ops)" }) }
+
+    # RequestHandler<TicketDto> is abstract: its Save() calls Validate() and Add() of TicketHandler, not of InvoiceHandler
+    CheckSet 'desk: calls go through the abstract handler to the right override' $de['TicketsController.Create'].calls @(
+        'Desk.TicketsController::Create|Desk.RequestHandler`1::Save',
+        'Desk.RequestHandler`1::Save|Desk.TicketHandler::Validate',
+        'Desk.TicketHandler::Validate|Desk.RequestHandler`1::Validate',
+        'Desk.RequestHandler`1::Save|Desk.TicketHandler::Add',
+        'Desk.TicketHandler::Add|Desk.Repository`1::Add',
+        'Desk.RequestHandler`1::Save|Desk.RequestHandler`1::Commit')
+    CheckSet 'desk: the other handler uses the inherited virtual method' $de['InvoicesController.Create'].calls @(
+        'Desk.InvoicesController::Create|Desk.RequestHandler`1::Save',
+        'Desk.RequestHandler`1::Save|Desk.RequestHandler`1::Validate',
+        'Desk.RequestHandler`1::Save|Desk.InvoiceHandler::Add',
+        'Desk.InvoiceHandler::Add|Desk.Repository`1::Add',
+        'Desk.RequestHandler`1::Save|Desk.RequestHandler`1::Commit')
+    CheckSet 'desk: an injected abstract class is wired to the matching subclass' @($desk.edges | Where-Object from -eq 'Desk.TicketsController' | ForEach-Object { "$($_.to) via $($_.via)" }) 'Desk.TicketHandler via Desk.RequestHandler`1', 'Desk.DeskDbContext via '
+
+    CheckSet 'desk: entities (DbSet, Entity<T>(), Set<T>())' $desk.entities.name 'Archive', 'Customer', 'Invoice', 'Note', 'Ticket'
+    Check 'desk: Create adds through a generic repository' (& $ops 'TicketsController.Create') 'Ticket:C'
+    Check 'desk: the same repository for another entity' (& $ops 'InvoicesController.Create') 'Invoice:C'
+    CheckSet 'desk: AsTracking() and Include() only read' (& $ops 'TicketsController.Get') 'Customer:R', 'Ticket:R'
+    Check 'desk: an entity that changes itself, then SaveChanges' (& $ops 'TicketsController.Close') 'Ticket:RU'
+    Check 'desk: a change that is never saved is not a write' (& $ops 'TicketsController.Preview') 'Ticket:R'
+    CheckSet 'desk: adding to a navigation collection' (& $ops 'TicketsController.AddNote') 'Note:C', 'Ticket:RU'
+    CheckSet 'desk: found ?? new Customer()' (& $ops 'TicketsController.Assign') 'Customer:CR', 'Ticket:RU'
+    Check 'desk: Entry(x).State = Modified' (& $ops 'TicketsController.Replace') 'Ticket:U'
+    Check 'desk: ExecuteDelete' (& $ops 'TicketsController.Delete') 'Ticket:RD'
+    Check 'desk: SQL text is reported, not guessed' "$(& $ops 'InvoicesController.Recount')|$($de['InvoicesController.Recount'].rawSql)" '|Desk.InvoicesController::Recount'
+    Check 'desk: an unknown entity type is reported' $de['InvoicesController.Purge'].openSets 'Desk.InvoicesController::Wipe'
+    $ticket = $desk.entities | Where-Object name -eq 'Ticket'
+    Check 'desk: Ticket counts (create, read, update, delete, writers)' "$($ticket.creates) $($ticket.reads) $($ticket.updates) $($ticket.deletes) $($ticket.writers)" '1 6 4 1 6'
+    $deskMd = Get-Content (Join-Path $deskOut 'report.md') -Raw
+    Check 'desk: report.md lists writers and unused entities' ($deskMd.Contains('## Entities (EF Core)') -and $deskMd.Contains('`InvoicesController.Create` (C)') -and $deskMd.Contains('Not used by any entry point: `Archive`')) $true
+    $second = Join-Path $work 'desk-out2'
+    $null = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $work 'desk.json') -OutDir $second 2>&1
+    $graphText = { param($dir) (Get-Content (Join-Path $dir 'graph.json') -Raw) -replace '^.*?,"graph":', '' }
+    Check 'desk: the same code gives the same graph' ((& $graphText $deskOut) -ceq (& $graphText $second)) $true
+
     # --- examples: layered vs. vertical slices ---
     $example = @{}
     foreach ($x in 'layered', 'slices') {
@@ -325,6 +377,7 @@ try {
     Check 'examples: both compile' "$($L.totals.compileErrors) $($V.totals.compileErrors)" '0 0'
     Check 'examples: module method counts sum to totals.methods' "$(($L.modules | Measure-Object methods -Sum).Sum) $(($V.modules | Measure-Object methods -Sum).Sum)" "$($L.totals.methods) $($V.totals.methods)"
     Check 'examples: tokens estimated for Claude Opus 5.5' "$($example.layered.meta.tokens.model)|$($example.layered.meta.tokens.charsPerToken)" 'claude-opus-5-5|3.1'
+    CheckSet 'examples: IOrderRepository.Find, declared in IRepository<T>, leads to OrderRepository only' @(($L.entries | Where-Object id -eq 'OrdersController.Get').calls | Where-Object { $_ -match 'Repository::Find$' } | ForEach-Object { $_.Split('|')[1] } | Sort-Object -Unique) 'Shop.Data.Repositories.OrderRepository::Find'
     $cpp = $V.entries | Where-Object id -eq 'ChangeProductPriceEndpoint'
     CheckSet 'examples: Needed data types follow var and lambdas, and leave out the injected ShopStore' $cpp.refs @(
         'Shop.Web.Domain.Customer', 'Shop.Web.Domain.Order', 'Shop.Web.Domain.OrderLine', 'Shop.Web.Domain.Product',
@@ -375,6 +428,7 @@ try {
     $viewerHtml = Get-Content (Join-Path $out 'index.html') -Raw
     Check 'viewer: embeds snapshot data' (-not $viewerHtml.Contains('/*__DATA__*/null')) $true
     Check 'viewer: has a Guide tab and no tooltips or compare UI' ($viewerHtml.Contains("['guide', 'Guide']") -and $viewerHtml.Contains('id="guide-cost"') -and -not $viewerHtml.Contains('data-tip') -and -not $viewerHtml.Contains('btn-compare') -and -not $viewerHtml.Contains('s-compare')) $true
+    Check 'viewer: has a Data tab' ($viewerHtml.Contains("['data', 'Data']") -and $viewerHtml.Contains('id="guide-data"')) $true
     $typeDetailFn = [regex]::Match($viewerHtml, 'function showTypeDetail\(t\) \{[\s\S]*?\n    \}').Value
     $edgeDetailFn = [regex]::Match($viewerHtml, 'function showEdgeDetail\(r, c\) \{[\s\S]*?\n    \}').Value
     Check 'viewer: showTypeDetail uses e.via (not e.impls) and showEdgeDetail uses e.impls' ($typeDetailFn.Contains('e.via') -and -not $typeDetailFn.Contains('e.impls') -and $edgeDetailFn.Contains('e.impls.length')) $true

@@ -1,0 +1,9 @@
+// The config for tests/desk: abstract generic handlers, a generic repository, and EF Core reads and writes.
+{
+  "name": "desk",
+  "root": "desk",
+  "include": ["^src/"],
+  "modules": [{ "id": "desk", "name": "Desk" }],
+  "moduleRules": [{ "module": "desk", "project": "." }],
+  "entryPoints": [{ "kind": "controller", "name": "Controller$", "methods": ".*" }]
+}
