@@ -6,8 +6,8 @@
 .DESCRIPTION
     Thin PowerShell wrapper around src/Footprint.cs (single-file .NET 10+ C# script using Roslyn).
 
-    How much code do you have to read to change one thing? Per entry point (controller action, Minimal API endpoint,
-    job, hosted service, handler):
+    How much code do you have to read to change one thing? Per entry point (controller action, Razor Page handler,
+    Minimal API endpoint, job, hosted service, handler):
       Code it runs       - the methods it executes, plus the data types (DTOs, entities, enums) they use
       Code you read      - the whole files those methods and types live in
       Code it depends on - the whole files of everything it is wired to through dependency injection
@@ -50,7 +50,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # shown in the viewer and report.md, and written to graph.json; keep it in step with CHANGELOG.md
-$FootprintVersion = '2.2.0'
+$FootprintVersion = '2.3.0'
 $FootprintUrl = 'https://github.com/jozsefcsontos/footprint'
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -161,6 +161,8 @@ function New-StarterConfig([string]$RepoRoot, [string]$ConfigName, [string]$Path
     $lambdaDeps = $null
     $n = Count-Matches '\bclass\s+\w+Controller\b'
     if ($n) { $entries.Add([ordered]@{ kind = 'controller'; name = 'Controller$'; methods = '.*' }); $notes.Add("Controllers: $n files.") }
+    $n = Count-Matches ':\s*[^{]*PageModel\b'
+    if ($n) { $entries.Add([ordered]@{ kind = 'razor page'; baseList = 'PageModel\b'; methods = '^On(Get|Post|Put|Patch|Delete)\w*$' }); $notes.Add("Razor Pages: $n files.") }
     $mapCall = '\.Map(Get|Post|Put|Patch|Delete|Methods)\s*\('
     $n = @($files | Select-String -Pattern $mapCall -List | Where-Object { (Get-Content $_.Path -Raw) -match '\bclass\s+\w+' }).Count
     if ($n) {

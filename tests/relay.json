@@ -1,11 +1,15 @@
 // The config for tests/relay: concrete types carried through forwarding methods, a repository class from a package
-// (src/Vendor stands in for a NuGet package: it is not included, so its types are not part of the codebase), and wide calls.
+// (src/Vendor stands in for a NuGet package: it is not included, so its types are not part of the codebase), wide calls,
+// a unit of work in a decorator around the handlers, and Razor Pages.
 {
   "name": "relay",
   "root": "relay",
   "include": ["^src/Relay/"],
   "modules": [{ "id": "relay", "name": "Relay" }],
   "moduleRules": [{ "module": "relay", "project": "." }],
-  "entryPoints": [{ "kind": "controller", "name": "Controller$", "methods": ".*" }],
+  "entryPoints": [
+    { "kind": "controller", "name": "Controller$", "methods": ".*" },
+    { "kind": "razor page", "baseList": "PageModel\\b", "methods": "^On(Get|Post|Put|Patch|Delete)\\w*$" }
+  ],
   "wideDispatch": 2
 }

@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-22
+
+### Fixed
+
+- **Stack overflow** on a type that is a collection of itself (`JToken : IEnumerable<JToken>`, tree nodes): looking for the entities such a value stands for recursed without end and stopped the whole run. Footprint now stops at the type itself and after a few levels of nested collections.
+
+### Added
+
+- **Units of work around handlers:** when a decorator of a handler interface (a class that implements the interface and gets the same interface in its constructor) or a pipeline behavior (`IPipelineBehavior<,>`) calls `SaveChanges`, an entry point that reaches a handler it wraps saves too. Changes the handler makes to entities then count as writes. The wrappers are listed per entry point in `savedBy` in `graph.json`.
+- **An entity that changes its own collection** (`AddAttendee() { _attendees.Add(...); }`, also `this._attendees`) is a change to that entity, like setting its own field: it counts as an update if the entry point saves. It counts in methods of the entity class only: a method of a base class that every entity derives from, such as one that records domain events, does not make every entity changed.
+- `-Repo` adds Razor Pages to the starter config: classes deriving from `PageModel`, with their `OnGet…`, `OnPost…`, `OnPut…`, `OnPatch…` and `OnDelete…` handlers as entry points.
+- `tests/relay`: a handler saved by a decorator, reached through a message bus, a Razor Page, an entity that changes its own collection, and a type that is a collection of itself.
+
 ## [2.2.0] - 2026-12-22
 
 Tried on public .NET codebases, 2.1.0 lost the concrete type of a value when a method only passed it on, and then followed every implementation or none. The numbers per entry point change with this version: they go **down** where a generic helper or an extension method called every implementation of an interface, and the entity writes go **up** where commands reach their handlers through a facade. Run 2.2.0 on both revisions to compare.
@@ -190,7 +203,8 @@ The numbers per entry point change with this version. They go **up** where a fea
 - Output per snapshot: `graph.json`, `report.md`, and `index.html`, a local viewer with no server and light and dark modes.
 - `-Init`: writes a starter config. It classifies projects, maps one module per project, detects entry points and the git merge convention, and writes notes.
 
-[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/jozsefcsontos/footprint/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/jozsefcsontos/footprint/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/jozsefcsontos/footprint/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/jozsefcsontos/footprint/compare/v1.1.1...v2.0.0

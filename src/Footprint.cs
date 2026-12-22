@@ -4,7 +4,7 @@
 #:package Microsoft.CodeAnalysis.CSharp.Workspaces@5.6.0
 #:package Microsoft.CodeAnalysis.AnalyzerUtilities@5.6.0
 
-// Footprint 2.2.0 — how much code you have to read to change one thing, plus standard C# code metrics.
+// Footprint 2.3.0 — how much code you have to read to change one thing, plus standard C# code metrics.
 // Uses Roslyn MSBuildWorkspace / SemanticModel for exact dependencies, call trees and the context cost of each
 // entry point (Needed / Opened / Reachable), and Microsoft's CodeAnalysisMetricData for Visual Studio Code Metrics.
 //
@@ -1164,6 +1164,8 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
         public HashSet<(MethodMetricNode, string)> Seen = new();
         public Dictionary<MethodMetricNode, HashSet<string>> BindKeys = new();  // the bindings each method was visited with
         public SortedDictionary<string, int> WideCalls = new(StringComparer.Ordinal);  // calling method -> possible targets
+        public string? SkipIface;                                              // not followed: the interface a wrapper wraps
+        public SortedSet<string> SavedBy = new(StringComparer.Ordinal);        // wrappers around reached handlers that save
 
         // EF entities: what the code does to them. Changes made to an entity object only count if the entry point saves.
         public Dictionary<TypeNode, HashSet<char>> Ops = new();
@@ -1520,7 +1522,12 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
         bool first = w.VisitedMethods.Add(mm);
         w.Groups.Add(mm.Key);
         if (types.TryGetValue(mm.TypeId, out var owner))
+        {
             w.Owners.Add(owner);
+            // a unit of work around this handler saves for it
+            if (w.SkipIface == null)
+                foreach (var wrapper in SavingWrappers(owner)) { w.Saves = true; w.SavedBy.Add(wrapper.Id); }
+        }
 
         if (mm.MethodSymbol == null) return;
         foreach (var declRef in mm.MethodSymbol.DeclaringSyntaxReferences)
@@ -1548,11 +1555,14 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
                 {
                     foreach (var h in DispatchTargets(inv, sm, binds))
                     {
+                        if (w.SkipIface == null)
+                            foreach (var behavior in SavingBehaviors()) { w.Saves = true; w.SavedBy.Add(behavior.Id); }
                         if (types.TryGetValue(h.TypeId, out var ht)) w.Handlers.Add(ht);
                         if (first) w.Dispatches++;
                         targets.Add((h, null, ht != null ? Narrow(h, [ht]) : null, null));
                     }
                 }
+                if (w.SkipIface != null) targets.RemoveAll(x => x.ViaIface?.Id == w.SkipIface);
                 // one call that can land in many classes: what is behind it may or may not run
                 var landsIn = targets.Select(x => x.Target.TypeId).Distinct(StringComparer.Ordinal).Count();
                 bool wideHere = wideDispatch > 0 && landsIn > wideDispatch;
@@ -1675,8 +1685,10 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
     }
 
     // The entities a type stands for: itself, the items of a collection, or what a type parameter can be here.
-    List<TypeNode> EntitiesOf(ITypeSymbol? t, TypeNode? owner, Self? self, HashSet<string>? open = null, string? method = null)
+    // depth stops types that are collections of themselves (JToken : IEnumerable<JToken>).
+    List<TypeNode> EntitiesOf(ITypeSymbol? t, TypeNode? owner, Self? self, HashSet<string>? open = null, string? method = null, int depth = 0)
     {
+        if (t == null || depth > 4) return [];
         if (t is ITypeParameterSymbol tp)
         {
             var res = new List<TypeNode>();
@@ -1684,7 +1696,7 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
             if (tp.TypeParameterKind == TypeParameterKind.Type && owner != null && ResolveInternalType(tp.DeclaringType, false) is { } declaring)
                 foreach (var c in self?.Types ?? Derived(owner))
                     if (AsBase(c.Symbol, declaring)?.TypeArguments[tp.Ordinal] is INamedTypeSymbol arg)
-                        res.AddRange(EntitiesOf(arg, owner, self));
+                        res.AddRange(EntitiesOf(arg, owner, self, null, null, depth + 1));
             // where T : IHasName narrows it to the entities that fit, as long as it is a type of this codebase
             if (res.Count == 0)
             {
@@ -1695,7 +1707,8 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
             return res.Distinct().ToList();
         }
         if (ResolveInternalType(t, false) is { } tn && entities.ContainsKey(tn)) return [tn];
-        return ItemTypes(t).SelectMany(x => EntitiesOf(x, owner, self)).Distinct().ToList();
+        return ItemTypes(t).Where(x => !SymbolEqualityComparer.Default.Equals(x, t))
+            .SelectMany(x => EntitiesOf(x, owner, self, null, null, depth + 1)).Distinct().ToList();
     }
 
     void CollectEntityOps(MethodMetricNode mm, SyntaxNode syntax, SemanticModel sm, CallWalk w, TypeNode? owner, Self? self, Binds? b, bool wide)
@@ -1814,12 +1827,37 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
                 foreach (var a in inv.ArgumentList.Arguments)
                     if (MayBeNew(a.Expression)) Mark(changeMap, Of(TypeOf(a.Expression)), 'C');
             }
+            else if (CollectionChangeNames.Contains(name) && owner != null && entities.ContainsKey(owner) && mm.Kind == "method" && !mm.IsStatic
+                && OwnCollection(receiver))
+            {
+                // an entity that changes its own collection: AddAttendee() { _attendees.Add(...); }
+                Mark(changeMap, [owner], 'U');
+                foreach (var a in inv.ArgumentList.Arguments)
+                    if (MayBeNew(a.Expression)) Mark(changeMap, Of(TypeOf(a.Expression)), 'C');
+            }
 
             // Include(o => o.Lines), Where(o => o.Customer.Name == ...): related entities the query reads
             if (ct.Name == "Queryable" || IsEfNamespace(ct.ContainingNamespace))
                 foreach (var sn in inv.ArgumentList.DescendantNodes().OfType<SimpleNameSyntax>())
                     if (sm.GetSymbolInfo(sn).Symbol is IPropertySymbol { ContainingType: { } pc } p && DbSetItem(p.Type) == null && Of(pc).Count > 0)
                         Mark(opsMap, Of(p.Type), 'R');
+        }
+
+        // _items or this._items: a collection field or property of the entity whose method this is
+        bool OwnCollection(ExpressionSyntax? r)
+        {
+            if (r is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } ma) r = ma.Name;
+            if (r is not IdentifierNameSyntax || owner == null) return false;
+            var (type, holder) = sm.GetSymbolInfo(r).Symbol switch
+            {
+                IFieldSymbol { IsStatic: false } f => (f.Type, f.ContainingType),
+                IPropertySymbol { IsStatic: false } p => (p.Type, p.ContainingType),
+                _ => ((ITypeSymbol?)null, (INamedTypeSymbol?)null)
+            };
+            if (type == null || holder == null || !ItemTypes(type).Any()) return false;
+            for (var b = owner.Symbol; b != null; b = b.BaseType)
+                if (SymbolEqualityComparer.Default.Equals(b.OriginalDefinition, holder.OriginalDefinition)) return true;
+            return false;
         }
 
         // db.Orders.Where(...) reads; db.Orders.Add(...) does not
@@ -1930,8 +1968,60 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
         return roots.Where(next.ContainsKey).Select(k => Chain(comp[k])).DefaultIfEmpty(0).Max();
     }
 
+    // ---------- units of work around handlers ----------
+
+    // A class that implements an interface and gets the same interface in its constructor wraps the other classes of
+    // that interface (a decorator: UnitOfWorkCommandHandlerDecorator<T> : ICommandHandler<T>). A class that implements a
+    // pipeline behavior (MediatR's IPipelineBehavior<,>) wraps every handler a message bus reaches. When such a wrapper
+    // saves, the handlers it wraps save too, although SaveChanges is in none of their call trees.
+    Dictionary<string, List<TypeNode>>? savingDecorators;   // wrapped interface -> decorators that save
+    List<TypeNode>? savingBehaviors;
+    readonly Dictionary<TypeNode, List<TypeNode>> wrappersOf = new();
+
+    void FindSavingWrappers()
+    {
+        savingDecorators = new(StringComparer.Ordinal);
+        savingBehaviors = new();
+        foreach (var d in types.Values.Where(t => t.IsClassLike && !t.IsAbstract).OrderBy(t => t.Id, StringComparer.Ordinal))
+        {
+            var ctorTypes = d.Symbol.InstanceConstructors.SelectMany(c => c.Parameters)
+                .Select(p => p.Type is INamedTypeSymbol n ? FullMetaName(n.OriginalDefinition) : null)
+                .Where(x => x != null).ToHashSet(StringComparer.Ordinal);
+            foreach (var i in d.Symbol.AllInterfaces)
+            {
+                var id = FullMetaName(i.OriginalDefinition);
+                bool behavior = i.Name.Contains("PipelineBehavior", StringComparison.Ordinal);
+                if (!behavior && !ctorTypes.Contains(id)) continue;
+                var w = new CallWalk { SkipIface = id };
+                foreach (var m in allMethods.Where(m => m.TypeId == d.Id && m.Kind == "method").OrderBy(m => m.Key, StringComparer.Ordinal))
+                    VisitMethod(m, w, null);
+                if (!w.Saves) continue;
+                if (behavior) { if (!savingBehaviors.Contains(d)) savingBehaviors.Add(d); }
+                else
+                {
+                    if (!savingDecorators.TryGetValue(id, out var list)) savingDecorators[id] = list = new();
+                    if (!list.Contains(d)) list.Add(d);
+                }
+            }
+        }
+    }
+
+    List<TypeNode> SavingBehaviors() => savingBehaviors ?? [];
+
+    List<TypeNode> SavingWrappers(TypeNode owner)
+    {
+        if (savingDecorators == null || savingDecorators.Count == 0 || !owner.IsClassLike) return [];
+        if (wrappersOf.TryGetValue(owner, out var cached)) return cached;
+        var res = new List<TypeNode>();
+        foreach (var i in owner.Symbol.AllInterfaces)
+            if (savingDecorators.TryGetValue(FullMetaName(i.OriginalDefinition), out var ds))
+                res.AddRange(ds.Where(d => d != owner));
+        return wrappersOf[owner] = res.Distinct().ToList();
+    }
+
     List<object> BuildEntries()
     {
+        FindSavingWrappers();
         var result = new List<object>();
         foreach (var tn in types.Values.Where(t => t.IsClassLike && !t.IsAbstract).OrderBy(t => t.Id, StringComparer.Ordinal))
         {
@@ -2041,6 +2131,7 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
             uncertainEntities = w.WideOps.OrderBy(x => x.Key.Id, StringComparer.Ordinal).Select(x => new { id = x.Key.Id, ops = OpsText(x.Value) }).ToList(),
             wideCalls = w.WideCalls.Select(x => new { call = x.Key, targets = x.Value }).ToList(),
             saves = w.Saves,
+            savedBy = w.SavedBy.ToList(),
             rawSql = w.RawSql.OrderBy(x => x, StringComparer.Ordinal).ToList(),
             openSets = w.OpenSets.OrderBy(x => x, StringComparer.Ordinal).ToList(),
             needed = new { lines = neededLines, tokens = Tok(neededChars) },

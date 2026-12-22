@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
-    Runs footprint.ps1 (2.2.0) on tests/shop, tests/desk, tests/relay and examples/ and verifies the context cost per entry point
+    Runs footprint.ps1 (2.3.0) on tests/shop, tests/desk, tests/relay and examples/ and verifies the context cost per entry point
     (Needed / Opened / Reachable, lines and tokens), Visual Studio Code Metrics, semantic dependencies, cycle
     detection, call trees, compile-error reporting, git churn/PR spread, -Repo and -ListModels.
 
@@ -93,7 +93,7 @@ try {
         Check "$f written" (Test-Path (Join-Path $out $f)) $true
     }
     $version = [regex]::Match((Get-Content (Join-Path $repo 'footprint.ps1') -Raw), "\`$FootprintVersion = '([^']+)'").Groups[1].Value
-    Check 'version is 2.2.0' $version '2.2.0'
+    Check 'version is 2.3.0' $version '2.3.0'
     Check 'version in graph.json' $meta.version $version
     Check 'version in report.md' ($md.Contains("by [Footprint $version](https://github.com/jozsefcsontos/footprint)")) $true
     Check 'report.md has the context cost section in plain words' ($md.Contains('## How much code do you have to read to change one thing?') -and $md.Contains('| Code it runs |') -and $md.Contains('| Code it depends on |') -and -not ($md -match 'Needed|Reachable')) $true
@@ -387,7 +387,15 @@ try {
     Check 'relay: DeleteAsync deletes' (& $rops 'NotesController.Drop') 'Note:D'
     Check 'relay: a call to more classes than wideDispatch is reported' "$($re['ExportController.Run'].wideCalls.call)|$($re['ExportController.Run'].wideCalls.targets)" 'Relay.ExportController::Run -> Export|3'
     Check 'relay: what only the wide call writes is uncertain' "$(& $rops 'ExportController.Run')|$(& $rops 'ExportController.Run' 'uncertainEntities')" 'Audit:C|Account:C Note:C'
-    Check 'relay: uncertain writers are counted apart' "$(($relay.entities | Where-Object name -eq 'Account').writers) $(($relay.entities | Where-Object name -eq 'Account').uncertainWriters)" '2 1'
+    Check 'relay: a change in a handler saved by a decorator around it is a write' "$(& $rops 'RenameController.Rename')|$($re['RenameController.Rename'].savedBy)" 'Account:RU|Relay.UnitOfWorkDecorator`1'
+    Check 'relay: a handler that saves itself names no wrapper' "$($re['AccountsController.Close'].savedBy)" ''
+    Check 'relay: Razor Page handlers are entry points' "$(& $rops 'AccountPage.OnPostAsync')|$(@($re['AccountPage.OnGet'].entities).Count)" 'Account:C|0'
+    $relayRepoCfg = Join-Path $work 'relay-auto/relay-auto.json'
+    $null = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Repo (Join-Path $work 'relay') -Config $relayRepoCfg -OutDir (Join-Path $work 'relay-auto-out') @restoreArg 2>&1
+    Check '-Repo: the starter config finds Razor Pages' (@((Get-Content $relayRepoCfg -Raw | ConvertFrom-Json).entryPoints.kind) -contains 'razor page') $true
+    Check 'relay: an entity that changes its own collection field, then SaveChanges' (& $rops 'TagsController.Tag') 'Account:RU'
+    Check 'relay: a type that is a collection of itself does not stop the run' "$($re.ContainsKey('TreeController.Rename'))|$(@($re['TreeController.Rename'].entities).Count)" 'True|0'
+    Check 'relay: uncertain writers are counted apart' "$(($relay.entities | Where-Object name -eq 'Account').writers) $(($relay.entities | Where-Object name -eq 'Account').uncertainWriters)" '5 1'
 
     # --- examples: layered vs. vertical slices ---
     $example = @{}

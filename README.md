@@ -76,21 +76,22 @@ Class and method numbers are exactly what Visual Studio shows. Two roll-ups are 
 
 - **Module Metrics (Robert C. Martin):** Afferent Coupling (`Ca`), Efferent Coupling (`Ce`), Instability (`I = Ce / (Ca + Ce)`), and cross-module crossings.
 - **Circular Dependency Detection:** Finds exact module cycles and class cycles (flagged in red in the SVG graph, matrix, and report).
-- **Entry Point Call Trees:** Traces controllers, Minimal API endpoints, jobs, hosted services, and message handlers with `Call Depth`, `Methods`, `Classes`, `Total CC`, `Lowest MI`, and `DbContexts`. Calls to interfaces, abstract classes and virtual methods are followed to the classes that can be behind them, narrowed by type arguments: `OrderHandler<RefundDto>` leads to the handler of `RefundDto` only. What a call site knows is carried into the method it calls: `MapAsync<TFrom, TTo>(this IMapper<TFrom, TTo> m)` called on an `IMapper<Order, OrderModel>` leads to that mapper only, not to every `IMapper`.
+- **Entry Point Call Trees:** Traces controllers, Razor Pages, Minimal API endpoints, jobs, hosted services, and message handlers with `Call Depth`, `Methods`, `Classes`, `Total CC`, `Lowest MI`, and `DbContexts`. Calls to interfaces, abstract classes and virtual methods are followed to the classes that can be behind them, narrowed by type arguments: `OrderHandler<RefundDto>` leads to the handler of `RefundDto` only. What a call site knows is carried into the method it calls: `MapAsync<TFrom, TTo>(this IMapper<TFrom, TTo> m)` called on an `IMapper<Order, OrderModel>` leads to that mapper only, not to every `IMapper`.
 
 ### Data: which feature touches which entity
 
 For every entry point, Footprint lists the EF Core entities it **C**reates, **R**eads, **U**pdates and **D**eletes. An entity written by one feature belongs to it; an entity written by many ties those features together through the database, which the class dependencies do not show.
 
 - **Entities** are the classes of your code that a `DbContext` maps: `DbSet<T>`, `modelBuilder.Entity<T>()`, `IEntityTypeConfiguration<T>`, `Set<T>()`, and what is passed to `db.Add(...)` and the like.
-- **Writes** are adds, updates and removes on a `DbSet` or `DbContext`, `ExecuteUpdate` / `ExecuteDelete`, and `Entry(x).State`. A change to an entity object (`order.Status = ...`, `order.Lines.Add(...)`) counts if the entry point also calls `SaveChanges`. `AsTracking()` alone is a read.
+- **Writes** are adds, updates and removes on a `DbSet` or `DbContext`, `ExecuteUpdate` / `ExecuteDelete`, and `Entry(x).State`. A change to an entity object (`order.Status = ...`, `order.Lines.Add(...)`, or inside the entity `_lines.Add(...)`) counts if the entry point also calls `SaveChanges`. `AsTracking()` alone is a read.
+- **Units of work around handlers:** a class that implements an interface and gets the same interface in its constructor is a decorator of it (`UnitOfWorkCommandHandlerDecorator<T> : ICommandHandler<T>`); a class that implements a pipeline behavior (MediatR's `IPipelineBehavior<,>`) wraps every handler a message bus reaches. When such a wrapper calls `SaveChanges`, an entry point that reaches a handler it wraps saves too, although `SaveChanges` is in none of its calls. The wrappers are listed per entry point in `savedBy`. Footprint does not check that the wrapper is registered.
 - **Repositories from packages** (Ardalis.Specification's `RepositoryBase<T>` and the like) are not code Footprint can read, so their methods count by name: `Add…`, `Insert…`, `Create…` create, `Update…` updates, `Delete…` and `Remove…` delete, `Get…`, `List…`, `Find…`, `Count…` and the like read. The type argument is the entity. See `externalRepositories`.
 - **Uncertain writes:** a call that can land in more classes than `wideDispatch` (default 8), such as `exporter.Export()` on every `IExporter`, is a *wide call*. What is found only behind a wide call may or may not run, so it is kept apart, in `uncertainEntities`, and does not count in the entity's writers.
 - **Reads** are queries, including the related entities they name (`Include`, navigation properties in `Where`).
 - It shows what the code *can* do: both branches of an `if` count. A generic method such as `AddValue<T>()` counts for every entity that fits its constraint, unless the call site names the type: `AddValue<Order>()` counts for `Order` only.
 - **Not seen:** SQL text, stored procedures, database cascades, interceptors and lazy loading. Methods that run SQL text are listed, so you know where to look.
 
-In `graph.json`: `entities` (with counts, `uncertainWriters` among them) and, per entry point, `entities` (`id`, `ops` such as `"CRU"`), `uncertainEntities`, `wideCalls`, `saves`, `rawSql` and `openSets`.
+In `graph.json`: `entities` (with counts, `uncertainWriters` among them) and, per entry point, `entities` (`id`, `ops` such as `"CRU"`), `uncertainEntities`, `wideCalls`, `saves`, `savedBy`, `rawSql` and `openSets`.
 
 ### Git History (optional)
 
