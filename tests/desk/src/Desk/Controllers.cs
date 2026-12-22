@@ -73,6 +73,8 @@ public class InvoicesController(RequestHandler<InvoiceDto> handler, DeskDbContex
     [HttpDelete]
     public void Purge() => Wipe<Invoice>();
 
+    public void PurgeAny<T>() where T : class => Wipe<T>();
+
     private void Wipe<T>() where T : class
     {
         db.Set<T>().RemoveRange(db.Set<T>());

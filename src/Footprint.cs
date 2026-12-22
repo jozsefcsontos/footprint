@@ -4,7 +4,7 @@
 #:package Microsoft.CodeAnalysis.CSharp.Workspaces@5.6.0
 #:package Microsoft.CodeAnalysis.AnalyzerUtilities@5.6.0
 
-// Footprint 2.1.0 — how much code you have to read to change one thing, plus standard C# code metrics.
+// Footprint 2.2.0 — how much code you have to read to change one thing, plus standard C# code metrics.
 // Uses Roslyn MSBuildWorkspace / SemanticModel for exact dependencies, call trees and the context cost of each
 // entry point (Needed / Opened / Reachable), and Microsoft's CodeAnalysisMetricData for Visual Studio Code Metrics.
 //
@@ -218,6 +218,11 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
     Regex? dispatchMethods = new("^(Send|SendAsync|InvokeAsync|Request|RequestAsync)$");
     Regex handlerMethods = new("^(Handle|HandleAsync|OnHandle|Consume|ConsumeAsync)$");
     Dictionary<TypeNode, List<MethodMetricNode>>? handlersByMessage;
+    // A call with more possible targets than this is "wide": what is found only behind it is reported as uncertain.
+    int wideDispatch = 8;
+    // Repository classes from packages (not in the codebase) whose methods count as entity operations: the type argument
+    // is the entity, the method name says the operation (AddAsync, UpdateAsync, DeleteAsync, ListAsync, ...).
+    Regex? externalRepositories = new("Repository");
     readonly List<ModuleRule> moduleRules = new();
     readonly List<EntryRule> entryRules = new();
     readonly List<CounterRule> counters = new();
@@ -250,6 +255,8 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
     readonly Dictionary<TypeNode, HashSet<TypeNode>> entities = new();
     // entity -> entry point -> operations, filled by BuildEntryResult
     readonly Dictionary<TypeNode, Dictionary<string, string>> entityUse = new();
+    // entity -> entry points that may write it, behind a wide call only
+    readonly Dictionary<TypeNode, int> entityUncertainWriters = new();
 
     public async Task<string> RunAsync(string configPath)
     {
@@ -292,6 +299,9 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
             dispatchMethods = dm.ValueKind == JsonValueKind.String && dm.GetString() is { Length: > 0 } dms ? new Regex(dms) : null;
         var hm = Str(c, "handlerMethods");
         if (!string.IsNullOrWhiteSpace(hm)) handlerMethods = new Regex(hm);
+        if (c.TryGetProperty("wideDispatch", out var wd) && wd.ValueKind == JsonValueKind.Number) wideDispatch = wd.GetInt32();
+        if (c.TryGetProperty("externalRepositories", out var er))
+            externalRepositories = er.ValueKind == JsonValueKind.String && er.GetString() is { Length: > 0 } ers ? new Regex(ers) : null;
         foreach (var m in Arr(c, "modules"))
         {
             var id = Str(m, "id")!;
@@ -1151,11 +1161,16 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
         public HashSet<MethodMetricNode> VisitedMethods = new();
         public HashSet<TypeNode> Handlers = new();   // handler classes reached through a message bus
         public int Dispatches;
-        public HashSet<(MethodMetricNode, string?)> Seen = new();
+        public HashSet<(MethodMetricNode, string)> Seen = new();
+        public Dictionary<MethodMetricNode, HashSet<string>> BindKeys = new();  // the bindings each method was visited with
+        public SortedDictionary<string, int> WideCalls = new(StringComparer.Ordinal);  // calling method -> possible targets
 
         // EF entities: what the code does to them. Changes made to an entity object only count if the entry point saves.
         public Dictionary<TypeNode, HashSet<char>> Ops = new();
         public Dictionary<TypeNode, HashSet<char>> Changes = new();
+        // the same, found only behind a wide call: they may or may not happen
+        public Dictionary<TypeNode, HashSet<char>> WideOps = new();
+        public Dictionary<TypeNode, HashSet<char>> WideChanges = new();
         public bool Saves;
         public HashSet<string> RawSql = new(StringComparer.Ordinal);       // methods that run SQL text
         public HashSet<string> OpenSets = new(StringComparer.Ordinal);     // methods with a Set<T>() whose T is unknown
@@ -1164,6 +1179,114 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
     // The classes `this` can be while a method runs, when that is narrower than every class derived from its owner.
     // An abstract OrderHandler<T>.Save called on an OrderHandler<RefundDto> then leads into RefundHandler only.
     sealed record Self(string Key, List<TypeNode> Types);
+
+    // What a call site knows about the method it calls: the concrete types of its parameters and type parameters.
+    // Execute(ICommand command) called with a CreateOrder, or MapAsync<TFrom, TTo>(this IMapper<TFrom, TTo> m) called
+    // on an IMapper<Order, OrderModel>: inside, command is a CreateOrder and m an IMapper<Order, OrderModel>.
+    sealed class Binds(Dictionary<ISymbol, ITypeSymbol> map)
+    {
+        public readonly Dictionary<ISymbol, ITypeSymbol> Map = map;
+        public readonly string Key = string.Join(";", map
+            .Select(x => x.Key.ToDisplayString() + "=" + x.Value.ToDisplayString())
+            .Order(StringComparer.Ordinal));
+    }
+
+    const int MaxBindingsPerMethod = 16;
+    readonly Dictionary<MethodMetricNode, bool> takesBinds = new();
+
+    static bool Concrete(ITypeSymbol t) => t switch
+    {
+        ITypeParameterSymbol => false,
+        IArrayTypeSymbol a => Concrete(a.ElementType),
+        INamedTypeSymbol n => n.TypeArguments.All(Concrete),
+        _ => true
+    };
+
+    // A parameter of this type can hold values of more specific types.
+    static bool Open(ITypeSymbol t) => t is ITypeParameterSymbol
+        || t.SpecialType == SpecialType.System_Object
+        || t is INamedTypeSymbol { TypeKind: TypeKind.Interface } or INamedTypeSymbol { IsAbstract: true, TypeKind: TypeKind.Class };
+
+    static ITypeSymbol? Subst(ITypeSymbol? t, Binds? b)
+    {
+        if (t == null || b == null) return t;
+        if (t is ITypeParameterSymbol tp) return b.Map.TryGetValue(tp, out var bound) ? bound : t;
+        if (t is not INamedTypeSymbol { IsGenericType: true } nt || nt.TypeArguments.All(Concrete)) return t;
+        var args = nt.TypeArguments.Select(a => Subst(a, b)!).ToArray();
+        try { return nt.ConstructedFrom.Construct(args); } catch (ArgumentException) { return t; }
+    }
+
+    // The type of an expression, with what the call site told about the parameters and type parameters it uses.
+    static ITypeSymbol? TypeOfExpr(ExpressionSyntax e, SemanticModel sm, Binds? b)
+    {
+        if (b != null && e is IdentifierNameSyntax && sm.GetSymbolInfo(e).Symbol is IParameterSymbol p && b.Map.TryGetValue(p, out var bound))
+            return bound;
+        return Subst(sm.GetTypeInfo(e).Type, b);
+    }
+
+    bool TakesBinds(MethodMetricNode mm)
+    {
+        if (takesBinds.TryGetValue(mm, out var v)) return v;
+        var ms = mm.MethodSymbol;
+        return takesBinds[mm] = ms != null && (ms.IsGenericMethod || ms.ContainingType is { IsGenericType: true } || ms.Parameters.Any(p => Open(p.Type)));
+    }
+
+    // What the call `raw` at inv tells the target method about its parameters and type parameters.
+    // asIface: how the target's class sees the called interface (CompositeMapper<TFrom, TTo> as IMapper<TFrom, TTo>),
+    // to learn its class type parameters from the interface type the call was made on.
+    Binds? CallBinds(InvocationExpressionSyntax inv, SemanticModel sm, IMethodSymbol raw, MethodMetricNode target, Binds? cur,
+        INamedTypeSymbol? asIface = null, INamedTypeSymbol? calledOn = null)
+    {
+        if (!TakesBinds(target) || target.MethodSymbol is not { } tm) return null;
+        var map = new Dictionary<ISymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
+        void Bind(ISymbol key, ITypeSymbol? type)
+        {
+            type = Subst(type, cur);
+            if (type != null && Concrete(type) && type is not IErrorTypeSymbol && !SymbolEqualityComparer.Default.Equals(key, type)) map[key] = type;
+        }
+
+        // type parameters of the method
+        var from = raw.ReducedFrom;
+        for (int i = 0; i < tm.TypeParameters.Length; i++)
+        {
+            ITypeSymbol? arg = null;
+            if (from != null && i < from.TypeParameters.Length)
+            {
+                var tp = from.TypeParameters[i];
+                arg = raw.GetTypeInferredDuringReduction(tp);
+                if (arg == null)
+                {
+                    int j = raw.TypeParameters.IndexOf(raw.TypeParameters.FirstOrDefault(x => x.Name == tp.Name)!);
+                    if (j >= 0) arg = raw.TypeArguments[j];
+                }
+            }
+            else if (from == null && raw.TypeArguments.Length == tm.TypeParameters.Length) arg = raw.TypeArguments[i];
+            if (arg != null) Bind(tm.TypeParameters[i], arg);
+        }
+
+        // type parameters of a generic class reached through an interface
+        if (asIface != null && calledOn != null)
+            for (int i = 0; i < asIface.TypeArguments.Length && i < calledOn.TypeArguments.Length; i++)
+                if (asIface.TypeArguments[i] is ITypeParameterSymbol ctp && ctp.TypeParameterKind == TypeParameterKind.Type)
+                    Bind(ctp, calledOn.TypeArguments[i]);
+
+        // parameters that get a more specific value than their type
+        void Arg(int k, ExpressionSyntax e)
+        {
+            if (k < 0 || k >= tm.Parameters.Length || tm.Parameters[k].IsParams || !Open(tm.Parameters[k].Type)) return;
+            if (TypeOfExpr(e, sm, cur) is INamedTypeSymbol at && !SymbolEqualityComparer.Default.Equals(at, tm.Parameters[k].Type)) Bind(tm.Parameters[k], at);
+        }
+        int offset = 0;
+        if (from != null && Receiver(inv) is { } recv) { Arg(0, recv); offset = 1; }
+        var args = inv.ArgumentList.Arguments;
+        for (int i = 0; i < args.Count; i++)
+        {
+            var named = args[i].NameColon?.Name.Identifier.Text;
+            int k = named != null ? tm.Parameters.IndexOf(tm.Parameters.FirstOrDefault(p => p.Name == named)!) : i + offset;
+            Arg(k, args[i].Expression);
+        }
+        return map.Count == 0 ? null : new Binds(map);
+    }
 
     Self? Narrow(MethodMetricNode mm, List<TypeNode>? candidates)
     {
@@ -1190,13 +1313,13 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
     }
 
     // The handlers a bus call reaches: those of each argument's type (and its base types and interfaces).
-    List<MethodMetricNode> DispatchTargets(InvocationExpressionSyntax inv, SemanticModel sm)
+    List<MethodMetricNode> DispatchTargets(InvocationExpressionSyntax inv, SemanticModel sm, Binds? b)
     {
         var res = new List<MethodMetricNode>();
         var map = HandlersByMessage();
         foreach (var arg in inv.ArgumentList.Arguments)
         {
-            if (sm.GetTypeInfo(arg.Expression).Type is not INamedTypeSymbol at) continue;
+            if (TypeOfExpr(arg.Expression, sm, b) is not INamedTypeSymbol at) continue;
             foreach (var t in new[] { at }.Concat(at.AllInterfaces).Concat(Bases(at)))
                 if (ResolveInternalType(t, false) is { } tn && map.TryGetValue(tn, out var hs))
                     foreach (var h in hs) if (!res.Contains(h)) res.Add(h);
@@ -1287,10 +1410,10 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
         _ => null
     };
 
-    List<(MethodMetricNode Target, TypeNode? ViaIface, Self? Self)> ResolveCallTargets(
-        InvocationExpressionSyntax inv, SemanticModel sm, CallWalk w, TypeNode? caller, Self? self)
+    List<(MethodMetricNode Target, TypeNode? ViaIface, Self? Self, Binds? Binds)> ResolveCallTargets(
+        InvocationExpressionSyntax inv, SemanticModel sm, CallWalk w, TypeNode? caller, Self? self, Binds? b)
     {
-        var result = new List<(MethodMetricNode, TypeNode?, Self?)>();
+        var result = new List<(MethodMetricNode, TypeNode?, Self?, Binds?)>();
         var info = sm.GetSymbolInfo(inv);
         var candidateSyms = info.Symbol is IMethodSymbol single
             ? new[] { single }
@@ -1310,11 +1433,13 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
             }
 
             var receiver = Receiver(inv);
+            // the type the call is made on, with what the call site of this method told about its type parameters
+            var calledOn = Subst(raw.ContainingType, b) as INamedTypeSymbol ?? raw.ContainingType;
             if (ctNode != null && ctNode.Kind == "interface")
             {
-                var impls = Candidates(ctNode, raw.ContainingType);
+                var impls = Candidates(ctNode, calledOn);
                 // called through a more specific interface (IOrderRepository : IRepository<Order>): only its implementations
-                if (receiver != null && sm.GetTypeInfo(receiver).Type is INamedTypeSymbol rt
+                if (receiver != null && TypeOfExpr(receiver, sm, b) is INamedTypeSymbol rt
                     && ResolveInternalType(rt, false) is { Kind: "interface" } rNode && rNode != ctNode)
                 {
                     var own = Candidates(rNode, rt);
@@ -1323,7 +1448,7 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
                 foreach (var impl in impls)
                 {
                     // the interface member as this class implements it, with the type arguments of the call if it can
-                    var asIface = AllAs(impl.Symbol, ctNode).OrderByDescending(i => SameTypeArgs(i, raw.ContainingType!)).FirstOrDefault();
+                    var asIface = AllAs(impl.Symbol, ctNode).OrderByDescending(i => SameTypeArgs(i, calledOn!)).FirstOrDefault();
                     var member = asIface?.GetMembers(m.Name).FirstOrDefault(x => SymbolEqualityComparer.Default.Equals(x.OriginalDefinition, m)) ?? m;
                     var implMethod = impl.Symbol.FindImplementationForInterfaceMember(member) as IMethodSymbol;
                     if (implMethod is { ContainingType.TypeKind: not TypeKind.Interface }) implMethod = MostDerived(impl, implMethod) ?? implMethod;
@@ -1333,7 +1458,7 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
                         var key = impl.Id + "::" + m.Name;
                         if (methodsByGroup.TryGetValue(key, out var grp)) mm = grp[0];
                     }
-                    if (mm != null) result.Add((mm, ctNode, Narrow(mm, [impl])));
+                    if (mm != null) result.Add((mm, ctNode, Narrow(mm, [impl]), CallBinds(inv, sm, raw, mm, b, asIface, calledOn)));
                 }
                 continue;
             }
@@ -1341,7 +1466,7 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
             var direct = ResolveMethodMetric(m);
             if (ctNode == null || m.IsStatic || m.MethodKind != MethodKind.Ordinary)
             {
-                if (direct != null) result.Add((direct, null, null));
+                if (direct != null) result.Add((direct, null, null, CallBinds(inv, sm, raw, direct, b)));
                 continue;
             }
 
@@ -1350,13 +1475,13 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
             if (receiver is null or ThisExpressionSyntax or BaseExpressionSyntax)
                 candidates = self?.Types ?? Derived(caller is { IsClassLike: true } ? caller : ctNode);
             else
-                candidates = sm.GetTypeInfo(receiver).Type is INamedTypeSymbol type && ResolveInternalType(type, false) is { IsClassLike: true } r
+                candidates = TypeOfExpr(receiver, sm, b) is INamedTypeSymbol type && ResolveInternalType(type, false) is { IsClassLike: true } r
                     ? Candidates(r, type)
-                    : Candidates(ctNode, raw.ContainingType);
+                    : Candidates(ctNode, calledOn);
 
             if (receiver is BaseExpressionSyntax || !(m.IsAbstract || m.IsVirtual || m.IsOverride))
             {
-                if (direct != null) result.Add((direct, null, Narrow(direct, candidates)));
+                if (direct != null) result.Add((direct, null, Narrow(direct, candidates), CallBinds(inv, sm, raw, direct, b)));
                 continue;
             }
 
@@ -1368,21 +1493,30 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
                 .ToList();
             if (landed.Count == 0)
             {
-                if (direct != null) result.Add((direct, null, null));
+                if (direct != null) result.Add((direct, null, null, CallBinds(inv, sm, raw, direct, b)));
                 continue;
             }
             foreach (var g in landed)
             {
                 if (g.Key.TypeId != ctNode.Id) w.Owners.Add(ctNode); // you read the declaration to get to the override
-                result.Add((g.Key, null, Narrow(g.Key, g.Select(x => x.Type).ToList())));
+                result.Add((g.Key, null, Narrow(g.Key, g.Select(x => x.Type).ToList()), CallBinds(inv, sm, raw, g.Key, b)));
             }
         }
         return result;
     }
 
-    void VisitMethod(MethodMetricNode mm, CallWalk w, Self? self)
+    void VisitMethod(MethodMetricNode mm, CallWalk w, Self? self, Binds? binds = null, bool wide = false)
     {
-        if (!w.Seen.Add((mm, self?.Key))) return;
+        // a method seen with many different bindings is followed without them from then on
+        if (binds != null)
+        {
+            if (!w.BindKeys.TryGetValue(mm, out var keys)) w.BindKeys[mm] = keys = new(StringComparer.Ordinal);
+            if (!keys.Contains(binds.Key) && keys.Count >= MaxBindingsPerMethod) binds = null;
+            else keys.Add(binds.Key);
+        }
+        // already followed for certain: following it again as uncertain adds nothing
+        if (wide && w.Seen.Contains((mm, $"{self?.Key}#{binds?.Key}#{false}"))) return;
+        if (!w.Seen.Add((mm, $"{self?.Key}#{binds?.Key}#{wide}"))) return;
         bool first = w.VisitedMethods.Add(mm);
         w.Groups.Add(mm.Key);
         if (types.TryGetValue(mm.TypeId, out var owner))
@@ -1405,26 +1539,34 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
                 }
                 CollectRefs(syntax, sm, w);
             }
-            CollectEntityOps(mm, syntax, sm, w, owner, self);
+            CollectEntityOps(mm, syntax, sm, w, owner, self, binds, wide);
 
             foreach (var inv in syntax.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                var targets = ResolveCallTargets(inv, sm, w, owner, self);
+                var targets = ResolveCallTargets(inv, sm, w, owner, self, binds);
                 if (targets.Count == 0 && dispatchMethods != null && InvokedName(inv) is { } nm && dispatchMethods.IsMatch(nm))
                 {
-                    foreach (var h in DispatchTargets(inv, sm))
+                    foreach (var h in DispatchTargets(inv, sm, binds))
                     {
                         if (types.TryGetValue(h.TypeId, out var ht)) w.Handlers.Add(ht);
                         if (first) w.Dispatches++;
-                        targets.Add((h, null, ht != null ? Narrow(h, [ht]) : null));
+                        targets.Add((h, null, ht != null ? Narrow(h, [ht]) : null, null));
                     }
                 }
-                foreach (var (target, via, targetSelf) in targets)
+                // one call that can land in many classes: what is behind it may or may not run
+                var landsIn = targets.Select(x => x.Target.TypeId).Distinct(StringComparer.Ordinal).Count();
+                bool wideHere = wideDispatch > 0 && landsIn > wideDispatch;
+                if (wideHere)
+                {
+                    var site = mm.Key + " -> " + (InvokedName(inv) ?? "?");
+                    w.WideCalls[site] = Math.Max(w.WideCalls.GetValueOrDefault(site), landsIn);
+                }
+                foreach (var (target, via, targetSelf, targetBinds) in targets)
                 {
                     if (via != null) w.Ifaces.Add(via);
                     if (target.Key != mm.Key)
                         w.Calls.Add(new[] { mm.Key, target.Key });
-                    VisitMethod(target, w, targetSelf);
+                    VisitMethod(target, w, targetSelf, targetBinds, wide || wideHere);
                 }
             }
         }
@@ -1437,6 +1579,20 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
     static readonly HashSet<string> RemoveNames = new(StringComparer.Ordinal) { "Remove", "RemoveRange" };
     static readonly HashSet<string> CollectionChangeNames = new(StringComparer.Ordinal)
         { "Add", "AddRange", "Insert", "InsertRange", "Remove", "RemoveAt", "RemoveAll", "RemoveRange", "RemoveWhere", "Clear" };
+
+    static readonly Regex RepositoryCreate = new("^(Add|Insert|Create)");
+    static readonly Regex RepositoryUpdate = new("^(Update|Upsert|Save)");
+    static readonly Regex RepositoryDelete = new("^(Delete|Remove)");
+    static readonly Regex RepositoryRead = new("^(Get|List|Find|First|Single|Count|Any|Exists|Query|Read|Load|Search|All)");
+
+    // The operation of a call to a repository class that comes from a package, not from the codebase.
+    char? ExternalRepositoryOp(INamedTypeSymbol ct, string name)
+    {
+        if (externalRepositories == null || ct.TypeArguments.Length == 0 || ResolveInternalType(ct.OriginalDefinition, false) != null
+            || IsEfNamespace(ct.ContainingNamespace) || !externalRepositories.IsMatch(ct.Name)) return null;
+        return RepositoryCreate.IsMatch(name) ? 'C' : RepositoryUpdate.IsMatch(name) ? 'U' : RepositoryDelete.IsMatch(name) ? 'D'
+            : RepositoryRead.IsMatch(name) ? 'R' : null;
+    }
 
     static string OpsText(IEnumerable<char> ops) => string.Concat("CRUD".Where(ops.Contains));
 
@@ -1542,12 +1698,14 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
         return ItemTypes(t).SelectMany(x => EntitiesOf(x, owner, self)).Distinct().ToList();
     }
 
-    void CollectEntityOps(MethodMetricNode mm, SyntaxNode syntax, SemanticModel sm, CallWalk w, TypeNode? owner, Self? self)
+    void CollectEntityOps(MethodMetricNode mm, SyntaxNode syntax, SemanticModel sm, CallWalk w, TypeNode? owner, Self? self, Binds? b, bool wide)
     {
-        ITypeSymbol? TypeOf(SyntaxNode n) => sm.GetTypeInfo(n).Type;
-        List<TypeNode> Of(ITypeSymbol? t) => EntitiesOf(t, owner, self);
+        var opsMap = wide ? w.WideOps : w.Ops;
+        var changeMap = wide ? w.WideChanges : w.Changes;
+        ITypeSymbol? TypeOf(SyntaxNode n) => n is ExpressionSyntax e ? TypeOfExpr(e, sm, b) : sm.GetTypeInfo(n).Type;
+        List<TypeNode> Of(ITypeSymbol? t) => EntitiesOf(Subst(t, b), owner, self);
         // what a DbSet or DbContext call works on: an unknown T here is a gap worth reporting
-        List<TypeNode> SetOf(ITypeSymbol? t) => EntitiesOf(t, owner, self, w.OpenSets, mm.Key);
+        List<TypeNode> SetOf(ITypeSymbol? t) => EntitiesOf(Subst(t, b), owner, self, w.OpenSets, mm.Key);
 
         foreach (var node in syntax.DescendantNodes())
         {
@@ -1628,33 +1786,40 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
 
             if (DbSetItem(ct) is { } item)
             {
-                if (SetOp(name) is { } op) Mark(w.Ops, SetOf(item), op);
+                if (SetOp(name) is { } op) Mark(opsMap, SetOf(item), op);
             }
             else if (IsDbContextType(ct))
             {
                 if (SetOp(name) is { } op)
-                    foreach (var a in inv.ArgumentList.Arguments) Mark(w.Ops, SetOf(TypeOf(a.Expression)), op);
-                else if (name is "Find" or "FindAsync" && m.TypeArguments.Length == 1) Mark(w.Ops, SetOf(m.TypeArguments[0]), 'R');
+                    foreach (var a in inv.ArgumentList.Arguments) Mark(opsMap, SetOf(TypeOf(a.Expression)), op);
+                else if (name is "Find" or "FindAsync" && m.TypeArguments.Length == 1) Mark(opsMap, SetOf(m.TypeArguments[0]), 'R');
                 else if (name == "Set" && DbSetItem(m.ReturnType) is { } set) ReadUnlessWritten(inv, set);
             }
+            else if (ExternalRepositoryOp(ct, name) is { } rop)
+            {
+                // _orders.AddAsync(order) on a repository class from a package: its type argument is the entity
+                var of = ct.TypeArguments.SelectMany(a => Of(a)).Distinct().ToList();
+                if (of.Count == 0) of = inv.ArgumentList.Arguments.SelectMany(a => Of(TypeOf(a.Expression))).Distinct().ToList();
+                Mark(opsMap, of, rop);
+            }
             else if (name is "ExecuteUpdate" or "ExecuteUpdateAsync" or "ExecuteDelete" or "ExecuteDeleteAsync" && receiver != null && IsEfNamespace(ct.ContainingNamespace))
-                Mark(w.Ops, Of(TypeOf(receiver)), name.StartsWith("ExecuteU", StringComparison.Ordinal) ? 'U' : 'D');
+                Mark(opsMap, Of(TypeOf(receiver)), name.StartsWith("ExecuteU", StringComparison.Ordinal) ? 'U' : 'D');
             else if (name == "SetValues" && IsEfNamespace(ct.ContainingNamespace))
-                Mark(w.Ops, EntryOf(inv), 'U');
+                Mark(opsMap, EntryOf(inv), 'U');
             else if (CollectionChangeNames.Contains(name) && receiver is MemberAccessExpressionSyntax nav
                 && sm.GetSymbolInfo(nav).Symbol is IPropertySymbol np && Of(np.Type).Count > 0)
             {
                 // order.Lines.Add(...): a change to the order, and to a line made on the spot
-                if (!IsNew(nav.Expression)) Mark(w.Changes, Of(TypeOf(nav.Expression)), 'U');
+                if (!IsNew(nav.Expression)) Mark(changeMap, Of(TypeOf(nav.Expression)), 'U');
                 foreach (var a in inv.ArgumentList.Arguments)
-                    if (MayBeNew(a.Expression)) Mark(w.Changes, Of(TypeOf(a.Expression)), 'C');
+                    if (MayBeNew(a.Expression)) Mark(changeMap, Of(TypeOf(a.Expression)), 'C');
             }
 
             // Include(o => o.Lines), Where(o => o.Customer.Name == ...): related entities the query reads
             if (ct.Name == "Queryable" || IsEfNamespace(ct.ContainingNamespace))
                 foreach (var sn in inv.ArgumentList.DescendantNodes().OfType<SimpleNameSyntax>())
                     if (sm.GetSymbolInfo(sn).Symbol is IPropertySymbol { ContainingType: { } pc } p && DbSetItem(p.Type) == null && Of(pc).Count > 0)
-                        Mark(w.Ops, Of(p.Type), 'R');
+                        Mark(opsMap, Of(p.Type), 'R');
         }
 
         // db.Orders.Where(...) reads; db.Orders.Add(...) does not
@@ -1662,7 +1827,7 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
         {
             if (set.Parent is MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax } ma && ma.Expression == set
                 && (SetOp(ma.Name.Identifier.Text) != null || ma.Name.Identifier.Text is "Attach" or "AttachRange")) return;
-            Mark(w.Ops, SetOf(item), 'R');
+            Mark(opsMap, SetOf(item), 'R');
         }
 
         void Changed(ExpressionSyntax left, ExpressionSyntax? right)
@@ -1683,7 +1848,7 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
                     "IsModified" when value != "false" => 'U',
                     _ => null
                 };
-                if (op != null) Mark(w.Ops, EntryOf(entry.Expression), op.Value);
+                if (op != null) Mark(opsMap, EntryOf(entry.Expression), op.Value);
                 return;
             }
 
@@ -1692,8 +1857,8 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
             {
                 var target = Of(TypeOf(ma.Expression));
                 if (target.Count == 0) return;
-                if (!IsNew(ma.Expression) && !(mm.Kind == "ctor" && ma.Expression is ThisExpressionSyntax)) Mark(w.Changes, target, 'U');
-                if (madeHere) Mark(w.Changes, Of(TypeOf(right!)), 'C');
+                if (!IsNew(ma.Expression) && !(mm.Kind == "ctor" && ma.Expression is ThisExpressionSyntax)) Mark(changeMap, target, 'U');
+                if (madeHere) Mark(changeMap, Of(TypeOf(right!)), 'C');
             }
             else if (left is IdentifierNameSyntax)
             {
@@ -1701,11 +1866,11 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
                 {
                     // new Order { Customer = new Customer() }
                     if (madeHere && init.Parent is BaseObjectCreationExpressionSyntax outer && Of(TypeOf(outer)).Count > 0)
-                        Mark(w.Changes, Of(TypeOf(right!)), 'C');
+                        Mark(changeMap, Of(TypeOf(right!)), 'C');
                 }
                 // an entity that changes itself: Cancel() { Status = Cancelled; }
                 else if (owner != null && entities.ContainsKey(owner) && mm.Kind == "method" && !mm.IsStatic)
-                    Mark(w.Changes, [owner], 'U');
+                    Mark(changeMap, [owner], 'U');
             }
         }
     }
@@ -1805,17 +1970,26 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
     {
         var w = new CallWalk();
         foreach (var rm in rootMethods) VisitMethod(rm, w, Narrow(rm, [tn]));
-        if (w.Saves)
-            foreach (var (e, ops) in w.Changes)
+        static void Merge(Dictionary<TypeNode, HashSet<char>> into, Dictionary<TypeNode, HashSet<char>> from)
+        {
+            foreach (var (e, ops) in from)
             {
-                if (!w.Ops.TryGetValue(e, out var all)) w.Ops[e] = all = new();
+                if (!into.TryGetValue(e, out var all)) into[e] = all = new();
                 all.UnionWith(ops);
             }
+        }
+        if (w.Saves) { Merge(w.Ops, w.Changes); Merge(w.WideOps, w.WideChanges); }
+        // uncertain: only what was not also found for certain
+        foreach (var (e, ops) in w.WideOps)
+            if (w.Ops.TryGetValue(e, out var sure)) ops.ExceptWith(sure);
+        foreach (var e in w.WideOps.Where(x => x.Value.Count == 0).Select(x => x.Key).ToList()) w.WideOps.Remove(e);
         foreach (var (e, ops) in w.Ops)
         {
             if (!entityUse.TryGetValue(e, out var use)) entityUse[e] = use = new(StringComparer.Ordinal);
             use[tn.Id + "::" + methodName] = OpsText(ops);
         }
+        foreach (var (e, ops) in w.WideOps)
+            if (ops.Any(o => o != 'R')) entityUncertainWriters[e] = entityUncertainWriters.GetValueOrDefault(e) + 1;
         var rootKeys = rootMethods.Select(m => m.Key).Distinct(StringComparer.Ordinal).ToList();
         int depth = CallDepth(w, rootKeys);
 
@@ -1864,6 +2038,8 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
             dispatches = w.Dispatches,
             dbContexts = w.Db.Select(d => d.Name).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList(),
             entities = w.Ops.OrderBy(x => x.Key.Id, StringComparer.Ordinal).Select(x => new { id = x.Key.Id, ops = OpsText(x.Value) }).ToList(),
+            uncertainEntities = w.WideOps.OrderBy(x => x.Key.Id, StringComparer.Ordinal).Select(x => new { id = x.Key.Id, ops = OpsText(x.Value) }).ToList(),
+            wideCalls = w.WideCalls.Select(x => new { call = x.Key, targets = x.Value }).ToList(),
             saves = w.Saves,
             rawSql = w.RawSql.OrderBy(x => x, StringComparer.Ordinal).ToList(),
             openSets = w.OpenSets.OrderBy(x => x, StringComparer.Ordinal).ToList(),
@@ -2178,6 +2354,7 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
                 classes = classCycles
             },
             counters = counterResults,
+            wideDispatch,
             entities = entities.OrderBy(e => e.Key.Id, StringComparer.Ordinal).Select(e =>
             {
                 var use = entityUse.TryGetValue(e.Key, out var u) ? u.Values.ToList() : new List<string>();
@@ -2191,7 +2368,8 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
                     reads = use.Count(o => o.Contains('R')),
                     updates = use.Count(o => o.Contains('U')),
                     deletes = use.Count(o => o.Contains('D')),
-                    writers = use.Count(o => o != "R")
+                    writers = use.Count(o => o != "R"),
+                    uncertainWriters = entityUncertainWriters.GetValueOrDefault(e.Key)
                 };
             }).ToList(),
             entries,

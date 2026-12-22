@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-22
+
+Tried on public .NET codebases, 2.1.0 lost the concrete type of a value when a method only passed it on, and then followed every implementation or none. The numbers per entry point change with this version: they go **down** where a generic helper or an extension method called every implementation of an interface, and the entity writes go **up** where commands reach their handlers through a facade. Run 2.2.0 on both revisions to compare.
+
+### Added
+
+- **Uncertain writes:** a call that can land in more classes than `wideDispatch` (default 8) is a *wide call*. Entity operations found only behind one are reported per entry point in `uncertainEntities`, the calls in `wideCalls`, and per entity in `uncertainWriters`; they do not count in `writers`.
+- **Repositories from packages:** methods of generic classes and interfaces from packages whose name matches `externalRepositories` (default `"Repository"`, for Ardalis.Specification's `RepositoryBase<T>` and the like) count as entity operations by their names: `AddAsync` creates, `UpdateAsync` updates, `DeleteAsync` deletes, `ListAsync` reads.
+- `tests/relay`: a fixture with a command passed on as an interface to a message bus, a generic extension method over a generic interface, a repository base class from a stand-in package, and a wide call.
+
+### Fixed
+
+- **Concrete types are carried through calls:** a method that gets an `ICommand`, an `object` or an `IMapper<TFrom, TTo>` from its caller now knows what the caller passed. A command passed on as `ICommand` through a module facade and an executor to `mediator.Send(command)` reaches its own handler instead of none, and `MapAsync<TFrom, TTo>(this IMapper<TFrom, TTo> m)` called on an `IMapper<Order, OrderModel>` reaches that mapper instead of every mapper. The same goes for the type parameters of generic methods and of generic classes reached through an interface.
+- A generic method called with a type argument (`Wipe<Invoice>()`) works on that entity, and is no longer reported in `openSets`.
+
 ## [2.1.0] - 2026-12-17
 
 The numbers per entry point change with this version. They go **up** where a feature runs through an abstract class or a virtual method, because 2.0.0 stopped there, and **down** where it calls a generic interface such as `IRepository<T>`, because 2.0.0 followed every implementation. Do not compare them with a 2.0.0 snapshot: run 2.1.0 on both revisions.
@@ -175,7 +190,8 @@ The numbers per entry point change with this version. They go **up** where a fea
 - Output per snapshot: `graph.json`, `report.md`, and `index.html`, a local viewer with no server and light and dark modes.
 - `-Init`: writes a starter config. It classifies projects, maps one module per project, detects entry points and the git merge convention, and writes notes.
 
-[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/jozsefcsontos/footprint/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/jozsefcsontos/footprint/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/jozsefcsontos/footprint/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/jozsefcsontos/footprint/compare/v1.1.1...v2.0.0
 [1.1.1]: https://github.com/jozsefcsontos/footprint/compare/v1.1.0...v1.1.1

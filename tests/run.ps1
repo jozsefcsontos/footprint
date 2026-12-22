@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
-    Runs footprint.ps1 (2.1.0) on tests/shop, tests/desk and examples/ and verifies the context cost per entry point
+    Runs footprint.ps1 (2.2.0) on tests/shop, tests/desk, tests/relay and examples/ and verifies the context cost per entry point
     (Needed / Opened / Reachable, lines and tokens), Visual Studio Code Metrics, semantic dependencies, cycle
     detection, call trees, compile-error reporting, git churn/PR spread, -Repo and -ListModels.
 
@@ -93,7 +93,7 @@ try {
         Check "$f written" (Test-Path (Join-Path $out $f)) $true
     }
     $version = [regex]::Match((Get-Content (Join-Path $repo 'footprint.ps1') -Raw), "\`$FootprintVersion = '([^']+)'").Groups[1].Value
-    Check 'version is 2.1.0' $version '2.1.0'
+    Check 'version is 2.2.0' $version '2.2.0'
     Check 'version in graph.json' $meta.version $version
     Check 'version in report.md' ($md.Contains("by [Footprint $version](https://github.com/jozsefcsontos/footprint)")) $true
     Check 'report.md has the context cost section in plain words' ($md.Contains('## How much code do you have to read to change one thing?') -and $md.Contains('| Code it runs |') -and $md.Contains('| Code it depends on |') -and -not ($md -match 'Needed|Reachable')) $true
@@ -348,7 +348,8 @@ try {
     Check 'desk: Entry(x).State = Modified' (& $ops 'TicketsController.Replace') 'Ticket:U'
     Check 'desk: ExecuteDelete' (& $ops 'TicketsController.Delete') 'Ticket:RD'
     Check 'desk: SQL text is reported, not guessed' "$(& $ops 'InvoicesController.Recount')|$($de['InvoicesController.Recount'].rawSql)" '|Desk.InvoicesController::Recount'
-    Check 'desk: an unknown entity type is reported' $de['InvoicesController.Purge'].openSets 'Desk.InvoicesController::Wipe'
+    Check 'desk: a type argument known at the call site is followed' "$(& $ops 'InvoicesController.Purge')|$($de['InvoicesController.Purge'].openSets)" 'Invoice:RD|'
+    Check 'desk: an unknown entity type is reported' $de['InvoicesController.PurgeAny'].openSets 'Desk.InvoicesController::Wipe'
     $ticket = $desk.entities | Where-Object name -eq 'Ticket'
     Check 'desk: Ticket counts (create, read, update, delete, writers)' "$($ticket.creates) $($ticket.reads) $($ticket.updates) $($ticket.deletes) $($ticket.writers)" '1 6 4 1 6'
     $deskMd = Get-Content (Join-Path $deskOut 'report.md') -Raw
@@ -357,6 +358,36 @@ try {
     $null = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $work 'desk.json') -OutDir $second 2>&1
     $graphText = { param($dir) (Get-Content (Join-Path $dir 'graph.json') -Raw) -replace '^.*?,"graph":', '' }
     Check 'desk: the same code gives the same graph' ((& $graphText $deskOut) -ceq (& $graphText $second)) $true
+
+    # --- tests/relay: concrete types through forwarding methods, a repository from a package, wide calls ---
+    Copy-Item (Join-Path $PSScriptRoot 'relay') (Join-Path $work 'relay') -Recurse
+    Get-ChildItem (Join-Path $work 'relay') -Recurse -Directory | Where-Object { $_.Name -in 'bin', 'obj' } | Remove-Item -Recurse -Force
+    Copy-Item (Join-Path $PSScriptRoot 'relay.json') (Join-Path $work 'relay.json')
+    $relayOut = Join-Path $work 'relay-out'
+    $log = pwsh -NoProfile -File (Join-Path $repo 'footprint.ps1') -Config (Join-Path $work 'relay.json') -OutDir $relayOut @restoreArg 2>&1
+    if ($LASTEXITCODE) { throw "footprint.ps1 failed on tests/relay:`n$($log -join "`n")" }
+    $relay = (Get-Content (Join-Path $relayOut 'graph.json') -Raw | ConvertFrom-Json -Depth 64).graph
+    $re = @{}
+    foreach ($e in $relay.entries) { $re[$e.id] = $e }
+    $rops = { param($id, $key = 'entities') @($re[$id].$key | ForEach-Object { "$($_.id.Split('.')[-1]):$($_.ops)" }) }
+    Check 'relay: compiles' $relay.totals.compileErrors 0
+    CheckSet 'relay: the package types are not part of the codebase' $relay.entities.name 'Account', 'Audit', 'Note'
+    CheckSet 'relay: a command passed on as ICommand still reaches its own handler' $re['AccountsController.Open'].calls @(
+        'Relay.AccountsController::Open|Relay.AccountsModule::Execute',
+        'Relay.AccountsModule::Execute|Relay.Executor::Run',
+        'Relay.Executor::Run|Relay.OpenAccountHandler::Handle')
+    Check 'relay: ... and what the handler writes' (& $rops 'AccountsController.Open') 'Account:C'
+    Check 'relay: the other command, the other handler' (& $rops 'AccountsController.Close') 'Account:RD'
+    CheckSet 'relay: a generic extension method on IMapper<Account, AccountModel> reaches that mapper only' $re['ReportsController.Show'].calls @(
+        'Relay.ReportsController::Show|Relay.MapperExtensions::MapTo',
+        'Relay.MapperExtensions::MapTo|Relay.AccountMapper::Map')
+    Check 'relay: ... so the other mapper''s write is not counted' (& $rops 'ReportsController.Show') 'Account:R'
+    Check 'relay: AddAsync of a package repository creates' (& $rops 'NotesController.Add') 'Note:C'
+    Check 'relay: ListAsync reads' (& $rops 'NotesController.All') 'Note:R'
+    Check 'relay: DeleteAsync deletes' (& $rops 'NotesController.Drop') 'Note:D'
+    Check 'relay: a call to more classes than wideDispatch is reported' "$($re['ExportController.Run'].wideCalls.call)|$($re['ExportController.Run'].wideCalls.targets)" 'Relay.ExportController::Run -> Export|3'
+    Check 'relay: what only the wide call writes is uncertain' "$(& $rops 'ExportController.Run')|$(& $rops 'ExportController.Run' 'uncertainEntities')" 'Audit:C|Account:C Note:C'
+    Check 'relay: uncertain writers are counted apart' "$(($relay.entities | Where-Object name -eq 'Account').writers) $(($relay.entities | Where-Object name -eq 'Account').uncertainWriters)" '2 1'
 
     # --- examples: layered vs. vertical slices ---
     $example = @{}

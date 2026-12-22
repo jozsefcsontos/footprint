@@ -1,6 +1,6 @@
 # Footprint: Shop, vertical slices
 
-Commit `fe7a409` (2026-12-09), generated 2026-12-17 15:58 by [Footprint 2.1.0](https://github.com/jozsefcsontos/footprint) from `slices.json`.
+Commit `7b07ec7` (2026-12-17), generated 2026-12-22 16:34 by [Footprint 2.2.0](https://github.com/jozsefcsontos/footprint) from `slices.json`.
 Code metrics: Roslyn `CodeAnalysisMetricData` (Visual Studio formulas). Tokens: estimated for Claude Opus 5.5 at 3.1 characters per token.
 
 ## Summary

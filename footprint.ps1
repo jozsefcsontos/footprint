@@ -50,7 +50,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # shown in the viewer and report.md, and written to graph.json; keep it in step with CHANGELOG.md
-$FootprintVersion = '2.1.0'
+$FootprintVersion = '2.2.0'
 $FootprintUrl = 'https://github.com/jozsefcsontos/footprint'
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -707,6 +707,17 @@ if ($entities.Count -gt 0 -and $entries.Count -gt 0) {
     if ($rawSql.Count -gt 0) { Add "These methods run SQL text, which Footprint does not read, so the table can miss what they touch: $(Get-CodeList $rawSql)."; Add }
     $openSets = @($entries | ForEach-Object { $_.openSets } | Where-Object { $_ } | Sort-Object -Unique)
     if ($openSets.Count -gt 0) { Add "These generic methods work on an entity type Footprint could not determine: $(Get-CodeList $openSets)."; Add }
+    $wide = @($entries | Where-Object { @($_.wideCalls).Count -gt 0 })
+    if ($wide.Count -gt 0) {
+        $uncertain = @($entries | Where-Object { @($_.uncertainEntities | Where-Object ops -ne 'R').Count -gt 0 }).Count
+        $sites = @($wide | ForEach-Object { $_.wideCalls } | Group-Object call | ForEach-Object { [pscustomobject]@{ call = $_.Name; targets = ($_.Group | Measure-Object targets -Maximum).Maximum; entries = $_.Count } } | Sort-Object { -$_.entries }, call)
+        Add "$($wide.Count) entry point(s) reach a call that can land in more than $($graph.wideDispatch) classes. What is found only behind such a call may or may not run: $uncertain entry point(s) have writes that are uncertain for this reason, and the table leaves them out (``uncertainEntities`` in ``graph.json``). The most common:"
+        Add
+        Add '| Call | Possible classes | Entry points |'
+        Add '|---|---:|---:|'
+        foreach ($s in ($sites | Select-Object -First 10)) { Add "| ``$(($s.call -replace '`\d+', ''))`` | $($s.targets) | $($s.entries) |" }
+        Add
+    }
 }
 
 if ($gitStats) {

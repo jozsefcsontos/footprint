@@ -76,7 +76,7 @@ Class and method numbers are exactly what Visual Studio shows. Two roll-ups are 
 
 - **Module Metrics (Robert C. Martin):** Afferent Coupling (`Ca`), Efferent Coupling (`Ce`), Instability (`I = Ce / (Ca + Ce)`), and cross-module crossings.
 - **Circular Dependency Detection:** Finds exact module cycles and class cycles (flagged in red in the SVG graph, matrix, and report).
-- **Entry Point Call Trees:** Traces controllers, Minimal API endpoints, jobs, hosted services, and message handlers with `Call Depth`, `Methods`, `Classes`, `Total CC`, `Lowest MI`, and `DbContexts`. Calls to interfaces, abstract classes and virtual methods are followed to the classes that can be behind them, narrowed by type arguments: `OrderHandler<RefundDto>` leads to the handler of `RefundDto` only.
+- **Entry Point Call Trees:** Traces controllers, Minimal API endpoints, jobs, hosted services, and message handlers with `Call Depth`, `Methods`, `Classes`, `Total CC`, `Lowest MI`, and `DbContexts`. Calls to interfaces, abstract classes and virtual methods are followed to the classes that can be behind them, narrowed by type arguments: `OrderHandler<RefundDto>` leads to the handler of `RefundDto` only. What a call site knows is carried into the method it calls: `MapAsync<TFrom, TTo>(this IMapper<TFrom, TTo> m)` called on an `IMapper<Order, OrderModel>` leads to that mapper only, not to every `IMapper`.
 
 ### Data: which feature touches which entity
 
@@ -84,11 +84,13 @@ For every entry point, Footprint lists the EF Core entities it **C**reates, **R*
 
 - **Entities** are the classes of your code that a `DbContext` maps: `DbSet<T>`, `modelBuilder.Entity<T>()`, `IEntityTypeConfiguration<T>`, `Set<T>()`, and what is passed to `db.Add(...)` and the like.
 - **Writes** are adds, updates and removes on a `DbSet` or `DbContext`, `ExecuteUpdate` / `ExecuteDelete`, and `Entry(x).State`. A change to an entity object (`order.Status = ...`, `order.Lines.Add(...)`) counts if the entry point also calls `SaveChanges`. `AsTracking()` alone is a read.
+- **Repositories from packages** (Ardalis.Specification's `RepositoryBase<T>` and the like) are not code Footprint can read, so their methods count by name: `Add…`, `Insert…`, `Create…` create, `Update…` updates, `Delete…` and `Remove…` delete, `Get…`, `List…`, `Find…`, `Count…` and the like read. The type argument is the entity. See `externalRepositories`.
+- **Uncertain writes:** a call that can land in more classes than `wideDispatch` (default 8), such as `exporter.Export()` on every `IExporter`, is a *wide call*. What is found only behind a wide call may or may not run, so it is kept apart, in `uncertainEntities`, and does not count in the entity's writers.
 - **Reads** are queries, including the related entities they name (`Include`, navigation properties in `Where`).
-- It shows what the code *can* do: both branches of an `if` count. A generic method such as `AddValue<T>()` counts for every entity that fits its constraint.
+- It shows what the code *can* do: both branches of an `if` count. A generic method such as `AddValue<T>()` counts for every entity that fits its constraint, unless the call site names the type: `AddValue<Order>()` counts for `Order` only.
 - **Not seen:** SQL text, stored procedures, database cascades, interceptors and lazy loading. Methods that run SQL text are listed, so you know where to look.
 
-In `graph.json`: `entities` (with counts) and, per entry point, `entities` (`id`, `ops` such as `"CRU"`), `saves`, `rawSql` and `openSets`.
+In `graph.json`: `entities` (with counts, `uncertainWriters` among them) and, per entry point, `entities` (`id`, `ops` such as `"CRU"`), `uncertainEntities`, `wideCalls`, `saves`, `rawSql` and `openSets`.
 
 ### Git History (optional)
 
@@ -181,7 +183,9 @@ Key fields:
 - `include` / `exclude`: regex patterns matched against relative `.cs` paths
 - `modules` (`id`, `name`, optional `"shared": true`) and `moduleRules` (`project`, `path`, `name`, `namespace`; first match wins)
 - `entryPoints` (`kind`, `name`, `project`, `baseList`, `contains`, `methods`, `nonPublic`, `granularity`)
-- `dispatchMethods` and `handlerMethods`: message bus support (SlimMessageBus, MediatR, Wolverine and the like). A call like `bus.Send(new CreateOrderCommand(...))` whose method name matches `dispatchMethods` (default `^(Send|SendAsync|InvokeAsync|Request|RequestAsync)$`) and resolves to no method in the codebase is followed to the handlers of the message type: methods matching `handlerMethods` (default `^(Handle|HandleAsync|OnHandle|Consume|ConsumeAsync)$`) whose first parameter is that type. The handler joins the entry point's call tree and what the handler is wired to joins *code it depends on*; the module dependency graph is unchanged. `Publish` is left out by default: an event's consumers are not something the sender depends on. Set `"dispatchMethods": ""` to turn it off.
+- `dispatchMethods` and `handlerMethods`: message bus support (SlimMessageBus, MediatR, Wolverine and the like). A call like `bus.Send(new CreateOrderCommand(...))` whose method name matches `dispatchMethods` (default `^(Send|SendAsync|InvokeAsync|Request|RequestAsync)$`) and resolves to no method in the codebase is followed to the handlers of the message type: methods matching `handlerMethods` (default `^(Handle|HandleAsync|OnHandle|Consume|ConsumeAsync)$`) whose first parameter is that type. The handler joins the entry point's call tree and what the handler is wired to joins *code it depends on*; the module dependency graph is unchanged. `Publish` is left out by default: an event's consumers are not something the sender depends on. Set `"dispatchMethods": ""` to turn it off. The message type is the one the call site knows: a command passed on as `ICommand` through a module facade or an executor still reaches the handler of the concrete command.
+- `wideDispatch` (default `8`): a call that can land in more classes than this is a wide call; the entity operations found only behind it are reported as uncertain. `0` turns it off.
+- `externalRepositories` (default `"Repository"`): a regular expression on the name of generic classes and interfaces from packages whose methods count as entity operations by their names. Set `""` to turn it off.
 - `unwrapGenerics`, `lambdaDepsInvocation`, `counters`, and `git` (`since`, `messagePattern`, `testPathPattern`, `productionPathPattern`)
 
 ## Requirements
