@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-25
+
+### Fixed
+
+- **Entry point ids are unique.** Two classes with the same name in different namespaces gave their entry points the same id (two `IndexModel.OnGet` in `Pages` and `Pages/Basket`), so tools reading `graph.json` mixed them up. Each of them now gets the nearest part of its namespace, or outer class, that tells them apart: `Basket.IndexModel.OnGet` and `Pages.IndexModel.OnGet`, or `Administration.ProcessInboxJob` and `Meetings.ProcessInboxJob` when the modules differ further up. If no single part does, it takes as many as needed. Ids that were unique do not change.
+- `tests/relay`: two more Razor Pages with the name of the first, in other namespaces.
+
 ## [2.3.0] - 2026-12-22
 
 ### Fixed

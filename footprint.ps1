@@ -50,7 +50,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # shown in the viewer and report.md, and written to graph.json; keep it in step with CHANGELOG.md
-$FootprintVersion = '2.3.0'
+$FootprintVersion = '2.3.1'
 $FootprintUrl = 'https://github.com/jozsefcsontos/footprint'
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 

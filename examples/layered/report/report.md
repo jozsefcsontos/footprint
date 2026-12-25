@@ -1,6 +1,6 @@
 # Footprint: Shop, layered
 
-Commit `d63d11a` (2026-12-22), generated 2026-12-22 17:07 by [Footprint 2.3.0](https://github.com/jozsefcsontos/footprint) from `layered.json`.
+Commit `44fadf2` (2026-12-22), generated 2026-12-25 14:16 by [Footprint 2.3.1](https://github.com/jozsefcsontos/footprint) from `layered.json`.
 Code metrics: Roslyn `CodeAnalysisMetricData` (Visual Studio formulas). Tokens: estimated for Claude Opus 5.5 at 3.1 characters per token.
 
 ## Summary

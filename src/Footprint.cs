@@ -4,7 +4,7 @@
 #:package Microsoft.CodeAnalysis.CSharp.Workspaces@5.6.0
 #:package Microsoft.CodeAnalysis.AnalyzerUtilities@5.6.0
 
-// Footprint 2.3.0 — how much code you have to read to change one thing, plus standard C# code metrics.
+// Footprint 2.3.1 — how much code you have to read to change one thing, plus standard C# code metrics.
 // Uses Roslyn MSBuildWorkspace / SemanticModel for exact dependencies, call trees and the context cost of each
 // entry point (Needed / Opened / Reachable), and Microsoft's CodeAnalysisMetricData for Visual Studio Code Metrics.
 //
@@ -2022,7 +2022,7 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
     List<object> BuildEntries()
     {
         FindSavingWrappers();
-        var result = new List<object>();
+        var planned = new List<(string Id, string Kind, TypeNode Type, string? Method, List<MethodMetricNode> Roots)>();
         foreach (var tn in types.Values.Where(t => t.IsClassLike && !t.IsAbstract).OrderBy(t => t.Id, StringComparer.Ordinal))
         {
             var declTexts = tn.Symbol.DeclaringSyntaxReferences.Select(r => r.GetSyntax()).ToList();
@@ -2044,16 +2044,49 @@ sealed class FootprintAnalyzer(double charsPerToken, bool onlineRestore)
             entryTypes.Add(tn);
 
             if (rule.Granularity == "class")
-            {
-                result.Add(BuildEntryResult(tn.Name, rule.Kind, tn, null, classMethods));
-            }
+                planned.Add((tn.Name, rule.Kind, tn, null, classMethods));
             else
-            {
                 foreach (var grp in classMethods.GroupBy(m => m.Name).OrderBy(g => g.Key, StringComparer.Ordinal))
-                    result.Add(BuildEntryResult(tn.Name + "." + grp.Key, rule.Kind, tn, grp.Key, grp.ToList()));
+                    planned.Add((tn.Name + "." + grp.Key, rule.Kind, tn, grp.Key, grp.ToList()));
+        }
+        var ids = UniqueEntryIds(planned.Select(p => (p.Id, p.Type)).ToList());
+        return planned.Select((p, i) => BuildEntryResult(ids[i], p.Kind, p.Type, p.Method, p.Roots)).ToList();
+    }
+
+    // Two IndexModel.OnGet in two folders: each gets the nearest part of its namespace (or outer class) that tells them
+    // apart, Basket.IndexModel.OnGet and Pages.IndexModel.OnGet, or Administration.ProcessInboxJob and
+    // Meetings.ProcessInboxJob when the modules differ further up. If no one part does, as many parts as it takes.
+    // An id that is unique stays as it is.
+    static List<string> UniqueEntryIds(List<(string Id, TypeNode Type)> planned)
+    {
+        var ids = planned.Select(p => p.Id).ToList();
+        foreach (var clash in Enumerable.Range(0, planned.Count).GroupBy(i => planned[i].Id, StringComparer.Ordinal).Where(g => g.Count() > 1))
+        {
+            var idx = clash.ToList();
+            // the namespace and outer classes of each type, nearest first
+            var outer = idx.ToDictionary(i => i, i =>
+            {
+                var full = Regex.Replace(planned[i].Type.Id, @"`\d+$", "");
+                var name = Regex.Replace(planned[i].Type.Name, @"`\d+$", "");
+                var prefix = full.EndsWith(name, StringComparison.Ordinal) ? full[..^name.Length] : full;
+                return prefix.Split('.', '+').Where(s => s.Length > 0).Select(s => Regex.Replace(s, @"`\d+$", "")).Reverse().ToList();
+            });
+            int deepest = outer.Values.Max(o => o.Count);
+            var one = Enumerable.Range(0, deepest).FirstOrDefault(d =>
+                idx.All(i => d < outer[i].Count) && idx.Select(i => outer[i][d]).Distinct(StringComparer.Ordinal).Count() == idx.Count, -1);
+            if (one >= 0)
+            {
+                foreach (var i in idx) ids[i] = $"{outer[i][one]}.{planned[i].Id}";
+                continue;
+            }
+            for (int depth = 1; depth <= deepest; depth++)
+            {
+                foreach (var i in idx)
+                    ids[i] = string.Join(".", outer[i].Take(depth).Reverse()) is { Length: > 0 } ns ? $"{ns}.{planned[i].Id}" : planned[i].Id;
+                if (idx.Select(i => ids[i]).Distinct(StringComparer.Ordinal).Count() == idx.Count) break;
             }
         }
-        return result;
+        return ids;
     }
 
     object BuildEntryResult(string id, string kind, TypeNode tn, string? methodName, List<MethodMetricNode> rootMethods)
